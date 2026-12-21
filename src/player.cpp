@@ -1,0 +1,128 @@
+#include "player.h"
+#include "raymath.h"
+
+#include <algorithm>
+#include <cmath>
+
+Vector3 GetForwardXZ(float yaw) {
+    return Vector3{ std::sin(yaw), 0.0f, -std::cos(yaw) };
+}
+
+Vector3 GetRightXZ(float yaw) {
+    return Vector3{ std::cos(yaw), 0.0f, std::sin(yaw) };
+}
+
+static bool OverlapsXZ(const BoundingBox& a, const BoundingBox& b) {
+    return (a.min.x < b.max.x && a.max.x > b.min.x) &&
+           (a.min.z < b.max.z && a.max.z > b.min.z);
+}
+
+static bool OverlapsY(const BoundingBox& a, const BoundingBox& b) {
+    return (a.min.y < b.max.y && a.max.y > b.min.y);
+}
+
+BoundingBox Player::GetBounds() const {
+    return BoundingBox{
+        { position.x - kRadius, position.y,           position.z - kRadius },
+        { position.x + kRadius, position.y + kHeight, position.z + kRadius }
+    };
+}
+
+void Player::Update(const World& world, float dt) {
+    constexpr float kMouseSensitivity = 0.0025f;
+    Vector2 mouseDelta = GetMouseDelta();
+    yaw += mouseDelta.x * kMouseSensitivity;
+    pitch -= mouseDelta.y * kMouseSensitivity;
+    pitch = std::clamp(pitch, -1.25f, 1.15f);
+
+    Vector3 forward = GetForwardXZ(yaw);
+    Vector3 right = GetRightXZ(yaw);
+
+    Vector3 moveDir{ 0.0f, 0.0f, 0.0f };
+    if (IsKeyDown(KEY_W)) moveDir = Vector3Add(moveDir, forward);
+    if (IsKeyDown(KEY_S)) moveDir = Vector3Subtract(moveDir, forward);
+    if (IsKeyDown(KEY_D)) moveDir = Vector3Add(moveDir, right);
+    if (IsKeyDown(KEY_A)) moveDir = Vector3Subtract(moveDir, right);
+
+    float speed = IsKeyDown(KEY_LEFT_SHIFT) ? kSprintSpeed : kWalkSpeed;
+    if (Vector3LengthSqr(moveDir) > 0.0f) {
+        moveDir = Vector3Normalize(moveDir);
+        velocity.x = moveDir.x * speed;
+        velocity.z = moveDir.z * speed;
+    } else {
+        velocity.x = 0.0f;
+        velocity.z = 0.0f;
+    }
+
+    if (grounded && IsKeyPressed(KEY_SPACE)) {
+        velocity.y = kJumpSpeed;
+        grounded = false;
+    }
+
+    velocity.y -= kGravity * dt;
+
+    // 1) Resolve eixo X
+    position.x += velocity.x * dt;
+    BoundingBox pb = GetBounds();
+    for (const auto& block : world.blocks) {
+        if (block.kind == BlockKind::Portal) continue;
+        BoundingBox bb = block.GetBounds();
+        if (OverlapsXZ(pb, bb) && OverlapsY(pb, bb)) {
+            if (velocity.x > 0.0f) {
+                position.x = bb.min.x - kRadius;
+            } else if (velocity.x < 0.0f) {
+                position.x = bb.max.x + kRadius;
+            }
+            velocity.x = 0.0f;
+            pb = GetBounds();
+        }
+    }
+
+    // 2) Resolve eixo Z
+    position.z += velocity.z * dt;
+    pb = GetBounds();
+    for (const auto& block : world.blocks) {
+        if (block.kind == BlockKind::Portal) continue;
+        BoundingBox bb = block.GetBounds();
+        if (OverlapsXZ(pb, bb) && OverlapsY(pb, bb)) {
+            if (velocity.z > 0.0f) {
+                position.z = bb.min.z - kRadius;
+            } else if (velocity.z < 0.0f) {
+                position.z = bb.max.z + kRadius;
+            }
+            velocity.z = 0.0f;
+            pb = GetBounds();
+        }
+    }
+
+    // 3) Resolve eixo Y (chão, topo de plataformas e teto)
+    grounded = false;
+    position.y += velocity.y * dt;
+    pb = GetBounds();
+    for (const auto& block : world.blocks) {
+        if (block.kind == BlockKind::Portal) continue;
+        BoundingBox bb = block.GetBounds();
+        if (OverlapsXZ(pb, bb) && OverlapsY(pb, bb)) {
+            if (velocity.y <= 0.0f) {
+                position.y = bb.max.y;
+                grounded = true;
+            } else {
+                position.y = bb.min.y - kHeight;
+            }
+            velocity.y = 0.0f;
+            pb = GetBounds();
+        }
+    }
+
+    // Limite horizontal da ilha flutuante
+    const float limit = world.arenaHalfExtent - kRadius;
+    position.x = std::clamp(position.x, -limit, limit);
+    position.z = std::clamp(position.z, -limit, limit);
+
+    // Segurança caso saia abaixo da arena
+    if (position.y < -10.0f) {
+        position = Vector3{ 0.0f, 0.5f, 6.0f };
+        velocity = Vector3{ 0.0f, 0.0f, 0.0f };
+        grounded = false;
+    }
+}
