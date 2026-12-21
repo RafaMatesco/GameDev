@@ -82,9 +82,34 @@ void Renderer::Init() {
         SetShaderValue(toonShader_, lightDirLoc_, lightValues, SHADER_UNIFORM_VEC3);
         shaderReady_ = true;
     }
+
+    // Paleta Atlas procedural 128x128 (4x4 blocos de cor/textura estilizada, ultra leve)
+    Image img = GenImageColor(128, 128, Color{ 216, 224, 232, 255 });
+    const Color swatches[4][4] = {
+        { { 216, 224, 232, 255 }, { 196, 206, 218, 255 }, { 148, 166, 188, 255 }, { 118, 134, 156, 255 } },
+        { { 132, 178, 152, 255 }, { 110, 158, 130, 255 }, { 204, 222, 212, 255 }, { 226, 216, 206, 255 } },
+        { { 232, 178,  72, 255 }, { 252, 200,  58, 255 }, { 188, 124,  48, 255 }, {  82, 200, 230, 255 } },
+        { { 218,  92,  54, 255 }, { 122,  74, 206, 255 }, { 182,  62,  74, 255 }, { 235, 148,  48, 255 } },
+    };
+    for (int ry = 0; ry < 4; ++ry) {
+        for (int rx = 0; rx < 4; ++rx) {
+            Color c = swatches[ry][rx];
+            ImageDrawRectangle(&img, rx * 32, ry * 32, 32, 32, c);
+            // Leve borda interna para dar sensação de bloco pintado à mão
+            Color edge{ static_cast<unsigned char>(c.r * 0.92f), static_cast<unsigned char>(c.g * 0.92f), static_cast<unsigned char>(c.b * 0.92f), 255 };
+            ImageDrawRectangleLines(&img, Rectangle{ static_cast<float>(rx * 32), static_cast<float>(ry * 32), 32.0f, 32.0f }, 1, edge);
+        }
+    }
+    atlasTexture_ = LoadTextureFromImage(img);
+    UnloadImage(img);
+    atlasReady_ = (atlasTexture_.id > 0);
 }
 
 void Renderer::Shutdown() {
+    if (atlasReady_) {
+        UnloadTexture(atlasTexture_);
+        atlasReady_ = false;
+    }
     if (shaderReady_) {
         UnloadShader(toonShader_);
         shaderReady_ = false;

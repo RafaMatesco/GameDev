@@ -18,7 +18,9 @@ public:
 
 private:
     Shader toonShader_{};
+    Texture2D atlasTexture_{};
     int viewPosLoc_ = -1;
     int lightDirLoc_ = -1;
     bool shaderReady_ = false;
+    bool atlasReady_ = false;
 };

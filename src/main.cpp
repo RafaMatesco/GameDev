@@ -1,5 +1,6 @@
 #include "raylib.h"
 #include "raymath.h"
+#include "audio.h"
 #include "camera.h"
 #include "game.h"
 #include "inventory.h"
@@ -105,7 +106,7 @@ int main() {
     std::srand(static_cast<unsigned int>(std::time(nullptr)));
 
     SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_WINDOW_RESIZABLE | FLAG_WINDOW_MAXIMIZED);
-    InitWindow(1280, 720, "Arcane Heist - Phase 5");
+    InitWindow(1280, 720, "Arcane Heist - Phase 6");
     {
         const int monitor = GetCurrentMonitor();
         const int monW = GetMonitorWidth(monitor);
@@ -120,6 +121,8 @@ int main() {
     DisableCursor();
 
     NetManager net;
+    SoundSystem audio;
+    audio.Init();
     World arenaWorld = World::CreateTestArena();
     World hubWorld = World::CreateHubIsland();
     Player player{};
@@ -258,6 +261,7 @@ int main() {
                     float prevCd = magic.primaryCooldown;
                     magic.TryCastPrimary(player, aimDir);
                     if (prevCd <= 0.0f && magic.primaryCooldown > 0.0f) {
+                        audio.PlayCast(player.activeClass);
                         Vector3 spawnPos = Vector3Add(player.position, Vector3{ 0.0f, Player::kEyeHeight - 0.12f, 0.0f });
                         net.SendSpellCast(0, spawnPos, aimDir, player.activeClass);
                     }
@@ -538,6 +542,7 @@ int main() {
         EndDrawing();
     }
 
+    audio.Shutdown();
     renderer.Shutdown();
     CloseWindow();
     return 0;
