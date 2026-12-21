@@ -75,6 +75,39 @@ World World::CreateTestArena() {
     return world;
 }
 
+World World::CreateHubIsland() {
+    World world;
+    world.arenaHalfExtent = 16.0f;
+    world.blocks.reserve(12);
+
+    const Color floorHub{ 212, 224, 214, 255 };
+    const Color pillarColor{ 148, 166, 188, 255 };
+    const Color wallColor{ 176, 188, 202, 255 };
+
+    // Ilha segura principal do Hub
+    world.blocks.push_back({ { 0.0f, -0.5f, 0.0f }, { 24.0f, 1.0f, 24.0f }, floorHub, BlockKind::Floor });
+
+    // Pilares decorativos nos cantos
+    world.blocks.push_back({ { -9.5f, 2.2f, -9.5f }, { 1.8f, 4.4f, 1.8f }, pillarColor, BlockKind::Solid });
+    world.blocks.push_back({ {  9.5f, 2.2f, -9.5f }, { 1.8f, 4.4f, 1.8f }, pillarColor, BlockKind::Solid });
+    world.blocks.push_back({ { -9.5f, 1.6f,  9.5f }, { 1.8f, 3.2f, 1.8f }, pillarColor, BlockKind::Solid });
+    world.blocks.push_back({ {  9.5f, 1.6f,  9.5f }, { 1.8f, 3.2f, 1.8f }, pillarColor, BlockKind::Solid });
+
+    // Mureta de fundo
+    world.blocks.push_back({ { 0.0f, 1.2f, -11.5f }, { 12.0f, 2.4f, 0.9f }, wallColor, BlockKind::Solid });
+
+    // Estação: Baú Permanente (esquerda)
+    world.blocks.push_back({ { -6.0f, 0.65f, -3.0f }, { 2.2f, 1.3f, 1.6f }, { 232, 178, 72, 255 }, BlockKind::Vault });
+
+    // Estação: Forja / Altar de Upgrades (direita)
+    world.blocks.push_back({ { 6.0f, 0.85f, -3.0f }, { 2.2f, 1.7f, 2.2f }, { 138, 92, 208, 255 }, BlockKind::Solid });
+
+    // Estação: Portal de Contrato (frente)
+    world.blocks.push_back({ { 0.0f, 0.1f, -8.5f }, { 4.4f, 0.2f, 4.4f }, { 82, 200, 230, 255 }, BlockKind::Portal });
+
+    return world;
+}
+
 Vector3 World::ResolveCameraCollision(const Vector3& pivot, const Vector3& desiredPos, float padding) const {
     Vector3 dir = Vector3Subtract(desiredPos, pivot);
     float maxDist = Vector3Length(dir);

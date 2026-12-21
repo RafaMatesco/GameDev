@@ -29,6 +29,19 @@ void SaveData::AddToStash(int itemId, int quantity) {
     stashItems.push_back(ItemInstance{ itemId, quantity });
 }
 
+bool SaveData::SellFromStash(int index) {
+    if (index < 0 || index >= static_cast<int>(stashItems.size())) {
+        return false;
+    }
+    const ItemDef& def = GetItemDef(stashItems[index].id);
+    bankGold += def.valueGold;
+    stashItems[index].quantity--;
+    if (stashItems[index].quantity <= 0) {
+        stashItems.erase(stashItems.begin() + index);
+    }
+    return true;
+}
+
 bool SaveData::Load(const char* path) {
     std::FILE* f = std::fopen(path, "r");
     if (!f) {

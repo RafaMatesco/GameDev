@@ -6,6 +6,7 @@
 #include <enet/enet.h>
 
 #include "raylib.h"
+#include "raymath.h"
 #include "camera.h"
 #include "game.h"
 #include "inventory.h"
@@ -17,6 +18,12 @@
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
+
+enum class HubStation {
+    None,
+    Stash,
+    Forge
+};
 
 static void DrawBar(int x, int y, int width, int height, float value, float maxValue, Color fillColor, const char* label) {
     float ratio = (maxValue > 0.0f) ? (value / maxValue) : 0.0f;
@@ -61,7 +68,7 @@ static void ApplyUpgradesToPlayer(Player& player, const SaveData& save) {
 }
 
 static void ResetEntireRun(Player& player, MagicSystem& magic, ExtractionState& game, bool goToPlaying) {
-    player.position = Vector3{ 0.0f, 0.0f, 6.0f };
+    player.position = goToPlaying ? Vector3{ 0.0f, 0.0f, 6.0f } : Vector3{ 0.0f, 0.0f, 5.0f };
     player.velocity = Vector3{ 0.0f, 0.0f, 0.0f };
     player.yaw = 0.0f;
     player.pitch = -0.15f;
@@ -80,7 +87,6 @@ static void ResetEntireRun(Player& player, MagicSystem& magic, ExtractionState& 
     game.ResetRun(goToPlaying);
 }
 
-// Desenha um slot clicável de item; retorna true se clicado com botão esquerdo.
 static bool DrawItemSlot(Rectangle rect, const ItemInstance& item, const char* hint) {
     const ItemDef& def = GetItemDef(item.id);
     Color rColor = GetRarityColor(def.rarity);
@@ -95,7 +101,7 @@ static bool DrawItemSlot(Rectangle rect, const ItemInstance& item, const char* h
     DrawText(TextFormat("%s | x%d | %dg", GetRarityName(def.rarity), item.quantity, def.valueGold),
              static_cast<int>(rect.x) + 8, static_cast<int>(rect.y) + 25, 11, Color{ 210, 218, 228, 255 });
     if (hovered && hint) {
-        DrawText(hint, static_cast<int>(rect.x + rect.width) - 56, static_cast<int>(rect.y) + 6, 11, GOLD);
+        DrawText(hint, static_cast<int>(rect.x + rect.width) - 62, static_cast<int>(rect.y) + 6, 11, GOLD);
     }
 
     return hovered && IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
@@ -110,7 +116,7 @@ int main() {
     }
 
     SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_WINDOW_RESIZABLE | FLAG_WINDOW_MAXIMIZED);
-    InitWindow(1280, 720, "Arcane Heist - Phase 4.5");
+    InitWindow(1280, 720, "Arcane Heist - Phase 4.6");
     {
         const int monitor = GetCurrentMonitor();
         const int monW = GetMonitorWidth(monitor);
@@ -120,20 +126,27 @@ int main() {
         }
         MaximizeWindow();
     }
-    SetExitKey(KEY_NULL); // evita fechar ao apertar ESC sem querer
-    SetTargetFPS(0);      // destravado para testar 144+ FPS
+    SetExitKey(KEY_NULL);
+    SetTargetFPS(0);
     DisableCursor();
 
-    World world = World::CreateTestArena();
+    World arenaWorld = World::CreateTestArena();
+    World hubWorld = World::CreateHubIsland();
     Player player{};
     MagicSystem magic{};
     ExtractionState game{};
+    ExtractionState emptyState{}; // usado para renderizar a ilha do Hub sem inimigos/cofres da run
     game.save.Load();
-    ResetEntireRun(player, magic, game, false); // começa no Hub
+    ResetEntireRun(player, magic, game, false);
 
     Renderer renderer;
     renderer.Init();
 
+    const Vector3 kStashPos{ -6.0f, 0.0f, -3.0f };
+    const Vector3 kForgePos{  6.0f, 0.0f, -3.0f };
+    const Vector3 kPortalPos{ 0.0f, 0.0f, -8.5f };
+
+    HubStation hubStation = HubStation::None;
     CameraModeView viewMode = CameraModeView::ThirdPerson;
     bool showDebugHud = true;
     bool cursorEnabled = false;
@@ -152,40 +165,73 @@ int main() {
         if (IsKeyPressed(KEY_F3)) {
             showDebugHud = !showDebugHud;
         }
-
-        // Troca de classe funciona no Hub e em partida
         if (IsKeyPressed(KEY_ONE)) {
             player.activeClass = ClassType::FireMage;
         } else if (IsKeyPressed(KEY_TWO)) {
             player.activeClass = ClassType::GravityWarrior;
         }
 
-        if (game.phase == RunPhase::Hub) {
-            int hpCost = game.save.GetUpgradeCost(game.save.hpLevel);
-            int manaCost = game.save.GetUpgradeCost(game.save.manaLevel);
-            int dmgCost = game.save.GetUpgradeCost(game.save.damageLevel);
+        const bool isHub = (game.phase == RunPhase::Hub);
+        const World& activeWorld = isHub ? hubWorld : arenaWorld;
 
-            if (IsKeyPressed(KEY_Z) && game.save.bankGold >= hpCost) {
-                game.save.bankGold -= hpCost;
-                game.save.hpLevel++;
-                game.save.Save();
-                ApplyUpgradesToPlayer(player, game.save);
-            } else if (IsKeyPressed(KEY_X) && game.save.bankGold >= manaCost) {
-                game.save.bankGold -= manaCost;
-                game.save.manaLevel++;
-                game.save.Save();
-                ApplyUpgradesToPlayer(player, game.save);
-            } else if (IsKeyPressed(KEY_C) && game.save.bankGold >= dmgCost) {
-                game.save.bankGold -= dmgCost;
-                game.save.damageLevel++;
-                game.save.Save();
+        bool uiOpen = false;
+        const char* hubPrompt = nullptr;
+
+        if (isHub) {
+            if (hubStation != HubStation::None && (IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_F))) {
+                hubStation = HubStation::None;
+            } else if (hubStation == HubStation::None) {
+                const float dStash = Vector3Distance(player.position, kStashPos);
+                const float dForge = Vector3Distance(player.position, kForgePos);
+                const float dPortal = Vector3Distance(player.position, kPortalPos);
+
+                if (dStash <= 3.6f) {
+                    hubPrompt = "[F] Abrir Bau Permanente";
+                    if (IsKeyPressed(KEY_F)) hubStation = HubStation::Stash;
+                } else if (dForge <= 3.6f) {
+                    hubPrompt = "[F] Abrir Forja / Upgrades";
+                    if (IsKeyPressed(KEY_F)) hubStation = HubStation::Forge;
+                } else if (dPortal <= 3.6f) {
+                    hubPrompt = "[F] Iniciar Run (Ilhas Flutuantes)";
+                    if (IsKeyPressed(KEY_F)) {
+                        ResetEntireRun(player, magic, game, true);
+                    }
+                }
             }
 
-            if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_SPACE)) {
-                ResetEntireRun(player, magic, game, true);
+            if (hubStation == HubStation::Forge) {
+                int hpCost = game.save.GetUpgradeCost(game.save.hpLevel);
+                int manaCost = game.save.GetUpgradeCost(game.save.manaLevel);
+                int dmgCost = game.save.GetUpgradeCost(game.save.damageLevel);
+
+                if (IsKeyPressed(KEY_Z) && game.save.bankGold >= hpCost) {
+                    game.save.bankGold -= hpCost;
+                    game.save.hpLevel++;
+                    game.save.Save();
+                    ApplyUpgradesToPlayer(player, game.save);
+                } else if (IsKeyPressed(KEY_X) && game.save.bankGold >= manaCost) {
+                    game.save.bankGold -= manaCost;
+                    game.save.manaLevel++;
+                    game.save.Save();
+                    ApplyUpgradesToPlayer(player, game.save);
+                } else if (IsKeyPressed(KEY_C) && game.save.bankGold >= dmgCost) {
+                    game.save.bankGold -= dmgCost;
+                    game.save.damageLevel++;
+                    game.save.Save();
+                }
+            }
+
+            uiOpen = (hubStation != HubStation::None);
+            if (!uiOpen) {
+                if (IsKeyPressed(KEY_V)) {
+                    viewMode = (viewMode == CameraModeView::FirstPerson)
+                        ? CameraModeView::ThirdPerson
+                        : CameraModeView::FirstPerson;
+                }
+                player.Update(activeWorld, magic.tempPlatforms, dt);
+                magic.Update(activeWorld, dt);
             }
         } else if (game.phase == RunPhase::Playing) {
-            // Abrir/fechar mochila (I ou Tab)
             if (IsKeyPressed(KEY_I) || IsKeyPressed(KEY_TAB)) {
                 if (game.openVaultIndex != -1) {
                     game.openVaultIndex = -1;
@@ -199,24 +245,14 @@ int main() {
                 game.inventoryOpen = false;
             }
 
-            const bool uiOpen = (game.openVaultIndex != -1 || game.inventoryOpen);
-
-            // Gerencia cursor conforme UI aberta/fechada
-            if (uiOpen && !cursorEnabled) {
-                EnableCursor();
-                cursorEnabled = true;
-            } else if (!uiOpen && cursorEnabled) {
-                DisableCursor();
-                cursorEnabled = false;
-            }
-
+            uiOpen = (game.openVaultIndex != -1 || game.inventoryOpen);
             if (!uiOpen) {
                 if (IsKeyPressed(KEY_V)) {
                     viewMode = (viewMode == CameraModeView::FirstPerson)
                         ? CameraModeView::ThirdPerson
                         : CameraModeView::FirstPerson;
                 }
-                player.Update(world, magic.tempPlatforms, dt);
+                player.Update(activeWorld, magic.tempPlatforms, dt);
                 Vector3 aimDir = player.GetAimDirection();
 
                 if (IsMouseButtonDown(MOUSE_BUTTON_LEFT)) {
@@ -230,54 +266,129 @@ int main() {
                 }
             }
 
-            // O mundo continua rodando mesmo com cofre/mochila abertos!
-            magic.Update(world, dt);
-            game.Update(player, world, magic, dt);
+            magic.Update(activeWorld, dt);
+            game.Update(player, activeWorld, magic, dt);
         } else {
-            if (cursorEnabled) {
-                DisableCursor();
-                cursorEnabled = false;
-            }
             if (IsKeyPressed(KEY_R)) {
                 ResetEntireRun(player, magic, game, true);
             } else if (IsKeyPressed(KEY_H)) {
+                hubStation = HubStation::None;
                 ResetEntireRun(player, magic, game, false);
             }
         }
 
-        Camera3D camera = BuildPlayerCamera(player, world, viewMode);
+        if (uiOpen && !cursorEnabled) {
+            EnableCursor();
+            cursorEnabled = true;
+        } else if (!uiOpen && cursorEnabled) {
+            DisableCursor();
+            cursorEnabled = false;
+        }
+
+        Camera3D camera = BuildPlayerCamera(player, activeWorld, viewMode);
 
         BeginDrawing();
-        ClearBackground(Color{ 148, 194, 236, 255 });
+        ClearBackground(isHub ? Color{ 165, 208, 232, 255 } : Color{ 148, 194, 236, 255 });
 
         BeginMode3D(camera);
-        renderer.DrawScene(world, player, magic, game, camera, viewMode == CameraModeView::ThirdPerson);
+        renderer.DrawScene(activeWorld, player, magic, isHub ? emptyState : game, camera, viewMode == CameraModeView::ThirdPerson);
+        if (isHub) {
+            // Marcadores luminosos simples para as estações da base
+            DrawCylinderWires(Vector3{ -6.0f, 1.55f, -3.0f }, 1.2f, 1.2f, 0.15f, 20, GOLD);
+            DrawCylinderWires(Vector3{  6.0f, 1.95f, -3.0f }, 1.3f, 1.3f, 0.15f, 20, Color{ 185, 115, 255, 255 });
+            DrawCylinderWires(Vector3{  0.0f, 0.35f, -8.5f }, 2.3f, 2.3f, 1.2f, 24, Color{ 95, 235, 255, 255 });
+        }
         EndMode3D();
 
         const int sw = GetScreenWidth();
         const int sh = GetScreenHeight();
 
-        // Mira simples no centro
-        if (game.phase == RunPhase::Playing && game.openVaultIndex == -1 && !game.inventoryOpen) {
+        if (!uiOpen && (isHub || game.phase == RunPhase::Playing)) {
             DrawCircle(sw / 2, sh / 2, 3.0f, Color{ 255, 255, 255, 220 });
         }
 
         // FPS sempre visível
         DrawText(TextFormat("FPS: %d", GetFPS()), 16, 16, 20, DARKBLUE);
 
-        // HUD de debug (alternada com F3)
         if (showDebugHud) {
             DrawText(
-                TextFormat("Camera: %s [V] | Classe: %s [1/2]",
+                TextFormat("Local: %s | Camera: %s [V] | Classe: %s [1/2]",
+                           isHub ? "ESCONDERIJO" : "ILHAS",
                            viewMode == CameraModeView::FirstPerson ? "1P" : "3P",
                            MagicSystem::GetClassName(player.activeClass)),
                 16, 42, 18, BLACK
             );
-            DrawText("LMB: atacar | Q/E: skills | F: cofre | I/Tab: mochila | F3: debug | F11: tela cheia | Alt+Q: sair", 16, 68, 15, DARKGRAY);
+            DrawText(isHub
+                         ? "WASD: mover | F: usar estacao (Bau/Forja/Portal) | F3: debug | Alt+Q: sair"
+                         : "LMB: atacar | Q/E: skills | F: cofre | I/Tab: mochila | F3: debug | Alt+Q: sair",
+                     16, 68, 15, DARKGRAY);
             DrawText(
-                TextFormat("ENet: %s | Save: save.dat", enetOk ? "OK" : "ERRO"),
+                TextFormat("ENet: %s | Save: save.dat | Banco: %d ouro", enetOk ? "OK" : "ERRO", game.save.bankGold),
                 16, 92, 16, enetOk ? DARKGREEN : RED
             );
+        }
+
+        // Prompt de interação no Hub
+        if (isHub && !uiOpen && hubPrompt) {
+            int tw = MeasureText(hubPrompt, 20);
+            DrawRectangle(sw / 2 - tw / 2 - 14, sh - 140, tw + 28, 36, Color{ 20, 26, 36, 205 });
+            DrawRectangleLines(sw / 2 - tw / 2 - 14, sh - 140, tw + 28, 36, GOLD);
+            DrawText(hubPrompt, sw / 2 - tw / 2, sh - 131, 20, GOLD);
+        }
+
+        // Overlay da Estação: Baú Permanente
+        if (isHub && hubStation == HubStation::Stash) {
+            const int pw = 420;
+            const int ph = 420;
+            const int px = sw / 2 - pw / 2;
+            const int py = sh / 2 - ph / 2;
+            DrawRectangle(px, py, pw, ph, Color{ 20, 26, 36, 238 });
+            DrawRectangleLines(px, py, pw, ph, GOLD);
+            DrawText(TextFormat("BAU PERMANENTE — Banco: %d ouro", game.save.bankGold), px + 18, py + 16, 18, GOLD);
+            DrawText("Clique no item para vender (1 un.) | [F]/[ESC] fechar", px + 18, py + 40, 12, LIGHTGRAY);
+
+            if (game.save.stashItems.empty()) {
+                DrawText("(nenhum item extraido ainda)", px + 18, py + 84, 16, GRAY);
+            } else {
+                for (int i = 0; i < static_cast<int>(game.save.stashItems.size()); ++i) {
+                    Rectangle slot{ static_cast<float>(px + 14), static_cast<float>(py + 66 + i * 48), static_cast<float>(pw - 28), 42.0f };
+                    if (slot.y + slot.height > py + ph - 12) break;
+                    if (DrawItemSlot(slot, game.save.stashItems[i], "VENDER")) {
+                        if (game.save.SellFromStash(i)) {
+                            game.save.Save();
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+
+        // Overlay da Estação: Forja / Upgrades
+        if (isHub && hubStation == HubStation::Forge) {
+            const int pw = 540;
+            const int ph = 300;
+            const int px = sw / 2 - pw / 2;
+            const int py = sh / 2 - ph / 2;
+            DrawRectangle(px, py, pw, ph, Color{ 24, 24, 42, 238 });
+            DrawRectangleLines(px, py, pw, ph, Color{ 185, 115, 255, 230 });
+            DrawText("FORJA & ALTAR DE UPGRADES", px + 24, py + 20, 22, Color{ 205, 155, 255, 255 });
+            DrawText(TextFormat("Banco: %d ouro | Runs: %d | Extracoes: %d | Abates: %d",
+                                game.save.bankGold, game.save.totalRuns, game.save.totalExtractions, game.save.totalKills),
+                     px + 24, py + 54, 14, Color{ 210, 225, 240, 255 });
+            DrawText(TextFormat("Classe: [1] Mago de Fogo%s  |  [2] Guerreiro de Gravidade%s",
+                                player.activeClass == ClassType::FireMage ? "*" : "",
+                                player.activeClass == ClassType::GravityWarrior ? "*" : ""),
+                     px + 24, py + 88, 15, SKYBLUE);
+            DrawText(TextFormat("[Z] +20 HP Max (Nv.%d -> %.0f) — %d ouro",
+                                game.save.hpLevel, game.save.GetMaxHp(), game.save.GetUpgradeCost(game.save.hpLevel)),
+                     px + 24, py + 132, 16, WHITE);
+            DrawText(TextFormat("[X] +20 Mana Max (Nv.%d -> %.0f) — %d ouro",
+                                game.save.manaLevel, game.save.GetMaxMana(), game.save.GetUpgradeCost(game.save.manaLevel)),
+                     px + 24, py + 162, 16, WHITE);
+            DrawText(TextFormat("[C] +20%% Dano (Nv.%d -> %.0f%%) — %d ouro",
+                                game.save.damageLevel, game.save.GetDamageMultiplier() * 100.0f, game.save.GetUpgradeCost(game.save.damageLevel)),
+                     px + 24, py + 192, 16, WHITE);
+            DrawText("[F] ou [ESC] para fechar", px + 24, py + 252, 15, LIGHTGRAY);
         }
 
         // HUD de extração em partida
@@ -310,7 +421,6 @@ int main() {
                 }
             }
 
-            // Interface de Cofre + Mochila (jogo continua rodando!)
             if (game.openVaultIndex != -1 || game.inventoryOpen) {
                 const int panelW = 300;
                 const int panelH = 380;
@@ -344,7 +454,6 @@ int main() {
                     }
                 }
 
-                // Painel da Mochila
                 const int bx = hasVault ? (startX + panelW + gap) : startX;
                 DrawRectangle(bx, startY, panelW, panelH, Color{ 18, 24, 34, 232 });
                 DrawRectangleLines(bx, startY, panelW, panelH, SKYBLUE);
@@ -366,7 +475,6 @@ int main() {
                 }
             }
 
-            // HUD inferior (vida, mana e cooldowns)
             const int barX = 16;
             const int barY = sh - 68;
             DrawBar(barX, barY, 220, 20, player.hp, player.maxHp, Color{ 214, 72, 72, 255 }, "HP");
@@ -379,70 +487,6 @@ int main() {
             DrawCooldownSlot(slotStartX, slotY, slotW, slotH, "LMB", MagicSystem::GetPrimaryName(player.activeClass), magic.primaryCooldown);
             DrawCooldownSlot(slotStartX + slotW + 10, slotY, slotW, slotH, "Q", MagicSystem::GetUtility1Name(player.activeClass), magic.utility1Cooldown);
             DrawCooldownSlot(slotStartX + (slotW + 10) * 2, slotY, slotW, slotH, "E", MagicSystem::GetUtility2Name(player.activeClass), magic.utility2Cooldown);
-        }
-
-        // Overlay do Hub (Esconderijo + Baú Permanente)
-        if (game.phase == RunPhase::Hub) {
-            DrawRectangle(0, 0, sw, sh, Color{ 12, 18, 28, 165 });
-            const int pw = 660;
-            const int ph = 420;
-            const int px = sw / 2 - pw / 2;
-            const int py = sh / 2 - ph / 2;
-            DrawRectangle(px, py, pw, ph, Color{ 24, 32, 46, 235 });
-            DrawRectangleLines(px, py, pw, ph, Color{ 110, 190, 240, 220 });
-
-            DrawText("ARCANE HEIST — ESCONDERIJO", px + 28, py + 24, 24, GOLD);
-            DrawText(
-                TextFormat("Banco: %d ouro  |  Runs: %d  |  Extracoes: %d  |  Abates: %d",
-                           game.save.bankGold, game.save.totalRuns, game.save.totalExtractions, game.save.totalKills),
-                px + 28, py + 62, 15, Color{ 210, 225, 240, 255 }
-            );
-
-            DrawText("Classe:", px + 28, py + 98, 18, SKYBLUE);
-            DrawText(
-                TextFormat("[1] Mago de Fogo%s    [2] Guerreiro de Gravidade%s",
-                           player.activeClass == ClassType::FireMage ? " (ATIVO)" : "",
-                           player.activeClass == ClassType::GravityWarrior ? " (ATIVO)" : ""),
-                px + 28, py + 124, 16, WHITE
-            );
-
-            DrawText("Upgrades Permanentes (salvos em save.dat):", px + 28, py + 166, 18, SKYBLUE);
-            DrawText(
-                TextFormat("[Z] +20 HP Max (Nv.%d -> %.0f) — %d ouro",
-                           game.save.hpLevel, game.save.GetMaxHp(), game.save.GetUpgradeCost(game.save.hpLevel)),
-                px + 28, py + 196, 15, WHITE
-            );
-            DrawText(
-                TextFormat("[X] +20 Mana Max (Nv.%d -> %.0f) — %d ouro",
-                           game.save.manaLevel, game.save.GetMaxMana(), game.save.GetUpgradeCost(game.save.manaLevel)),
-                px + 28, py + 222, 15, WHITE
-            );
-            DrawText(
-                TextFormat("[C] +20%% Dano (Nv.%d -> %.0f%%) — %d ouro",
-                           game.save.damageLevel, game.save.GetDamageMultiplier() * 100.0f, game.save.GetUpgradeCost(game.save.damageLevel)),
-                px + 28, py + 248, 15, WHITE
-            );
-
-            // Lista resumida do Baú Permanente
-            DrawText(TextFormat("Bau Permanente (%d tipos):", static_cast<int>(game.save.stashItems.size())), px + 28, py + 286, 16, GOLD);
-            if (game.save.stashItems.empty()) {
-                DrawText("(nenhum item extraido ainda)", px + 28, py + 312, 14, GRAY);
-            } else {
-                int col = 0;
-                int row = 0;
-                for (const auto& item : game.save.stashItems) {
-                    const ItemDef& def = GetItemDef(item.id);
-                    DrawText(TextFormat("%s x%d", def.name, item.quantity),
-                             px + 28 + col * 205, py + 312 + row * 20, 14, GetRarityColor(def.rarity));
-                    col++;
-                    if (col >= 3) { col = 0; row++; }
-                    if (row >= 3) break;
-                }
-            }
-
-            const char* startTxt = "Pressione [ENTER] ou [ESPACO] para iniciar a run!";
-            int stw = MeasureText(startTxt, 20);
-            DrawText(startTxt, sw / 2 - stw / 2, py + ph - 40, 20, Color{ 100, 240, 195, 255 });
         }
 
         // Tela de fim de run
@@ -462,7 +506,7 @@ int main() {
             int swText = MeasureText(summary, 22);
             DrawText(summary, sw / 2 - swText / 2, sh / 2 - 10, 22, WHITE);
 
-            const char* retry = "[R] Nova Run   |   [H] Hub / Bau   |   Alt+Q Sair";
+            const char* retry = "[R] Nova Run   |   [H] Ir para o Esconderijo   |   Alt+Q Sair";
             int rw = MeasureText(retry, 20);
             DrawText(retry, sw / 2 - rw / 2, sh / 2 + 34, 20, GOLD);
         }

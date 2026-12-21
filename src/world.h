@@ -25,6 +25,7 @@ struct World {
     float arenaHalfExtent = 20.0f;
 
     static World CreateTestArena();
+    static World CreateHubIsland();
 
     // Retorna a posição ajustada da câmera para não atravessar blocos sólidos.
     Vector3 ResolveCameraCollision(const Vector3& pivot, const Vector3& desiredPos, float padding = 0.25f) const;

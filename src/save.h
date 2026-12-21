@@ -22,6 +22,7 @@ struct SaveData {
     float GetMaxMana() const;
     float GetDamageMultiplier() const;
     void AddToStash(int itemId, int quantity = 1);
+    bool SellFromStash(int index);
 
     bool Load(const char* path = "save.dat");
     bool Save(const char* path = "save.dat") const;
