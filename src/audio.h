@@ -23,6 +23,8 @@ public:
     void PlayUIError();
     void PlayUIOpen();
     void PlayUIClose();
+    void PlayFootstep();
+    void UpdateAmbient(bool moving, bool grounded, float dt);
 
 private:
     bool ready_ = false;
@@ -31,6 +33,9 @@ private:
     Sound pickup_{};
     Sound vaultOpen_{};
     Sound extract_{};
+    Sound footstep_{};
+    Sound ambientPad_{};
+    float stepTimer_ = 0.0f;
 
     Sound uiHover_{};
     Sound uiClick_{};

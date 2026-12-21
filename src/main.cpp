@@ -474,6 +474,9 @@ int main() {
             }
         }
 
+        const bool isMoving = !isMenu && !uiOpen && (Vector3LengthSqr(Vector3{ player.velocity.x, 0.0f, player.velocity.z }) > 0.5f);
+        audio.UpdateAmbient(isMoving, player.grounded, dt);
+
         Camera3D camera = BuildPlayerCamera(player, activeWorld, viewMode);
         if (isMenu) {
             float t = static_cast<float>(GetTime()) * 0.18f;

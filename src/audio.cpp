@@ -55,6 +55,8 @@ void SoundSystem::Init() {
     uiError_     = MakeToneSound(190.0f, 130.0f,  0.150f, 0.22f, 0.10f);
     uiOpen_      = MakeToneSound(340.0f, 580.0f,  0.095f, 0.17f);
     uiClose_     = MakeToneSound(520.0f, 300.0f,  0.085f, 0.16f);
+    footstep_    = MakeToneSound(140.0f,  85.0f,  0.055f, 0.09f, 0.45f);
+    ambientPad_  = MakeToneSound(174.0f, 174.0f,  2.200f, 0.035f, 0.15f);
     ready_ = true;
 }
 
@@ -65,6 +67,8 @@ void SoundSystem::Shutdown() {
     UnloadSound(pickup_);
     UnloadSound(vaultOpen_);
     UnloadSound(extract_);
+    UnloadSound(footstep_);
+    UnloadSound(ambientPad_);
     UnloadSound(uiHover_);
     UnloadSound(uiClick_);
     UnloadSound(uiDragStart_);
@@ -145,4 +149,25 @@ void SoundSystem::PlayUIOpen() {
 void SoundSystem::PlayUIClose() {
     if (!ready_) return;
     PlaySound(uiClose_);
+}
+
+void SoundSystem::PlayFootstep() {
+    if (!ready_) return;
+    PlaySound(footstep_);
+}
+
+void SoundSystem::UpdateAmbient(bool moving, bool grounded, float dt) {
+    if (!ready_) return;
+    if (!IsSoundPlaying(ambientPad_)) {
+        PlaySound(ambientPad_);
+    }
+    if (moving && grounded) {
+        stepTimer_ += dt;
+        if (stepTimer_ >= 0.36f) {
+            stepTimer_ = 0.0f;
+            PlaySound(footstep_);
+        }
+    } else {
+        stepTimer_ = 0.25f;
+    }
 }

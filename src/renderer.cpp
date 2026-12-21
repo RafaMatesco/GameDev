@@ -103,9 +103,24 @@ void Renderer::Init() {
     atlasTexture_ = LoadTextureFromImage(img);
     UnloadImage(img);
     atlasReady_ = (atlasTexture_.id > 0);
+
+    // Suporte opcional a modelo .glb externo (se colocado em assets/player.glb)
+    if (FileExists("assets/player.glb")) {
+        customPlayerModel_ = LoadModel("assets/player.glb");
+        hasCustomPlayerModel_ = (customPlayerModel_.meshCount > 0);
+        if (hasCustomPlayerModel_ && shaderReady_) {
+            for (int i = 0; i < customPlayerModel_.materialCount; ++i) {
+                customPlayerModel_.materials[i].shader = toonShader_;
+            }
+        }
+    }
 }
 
 void Renderer::Shutdown() {
+    if (hasCustomPlayerModel_) {
+        UnloadModel(customPlayerModel_);
+        hasCustomPlayerModel_ = false;
+    }
     if (atlasReady_) {
         UnloadTexture(atlasTexture_);
         atlasReady_ = false;
