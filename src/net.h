@@ -54,6 +54,7 @@ public:
     const std::unordered_map<uint32_t, RemotePlayer>& GetRemotePlayers() const { return remotePlayers_; }
     std::vector<RemoteSpellEvent> ConsumeSpellEvents();
     const char* GetStatusText() const;
+    static const char* GetBestLocalIP();
 
 private:
     NetRole role_ = NetRole::Offline;

@@ -128,6 +128,43 @@ const char* NetManager::GetStatusText() const {
     return "OFFLINE";
 }
 
+const char* NetManager::GetBestLocalIP() {
+    static char bestIp[64] = "127.0.0.1";
+    std::snprintf(bestIp, sizeof(bestIp), "127.0.0.1");
+
+#if defined(_WIN32)
+    char hostname[256] = {};
+    if (gethostname(hostname, sizeof(hostname) - 1) == 0) {
+        addrinfo hints{};
+        hints.ai_family = AF_INET;
+        hints.ai_socktype = SOCK_DGRAM;
+        addrinfo* res = nullptr;
+        if (getaddrinfo(hostname, nullptr, &hints, &res) == 0) {
+            bool foundLan = false;
+            for (addrinfo* p = res; p != nullptr; p = p->ai_next) {
+                auto* sin = reinterpret_cast<sockaddr_in*>(p->ai_addr);
+                const uint8_t* b = reinterpret_cast<const uint8_t*>(&sin->sin_addr);
+                char buf[64] = {};
+                std::snprintf(buf, sizeof(buf), "%u.%u.%u.%u", b[0], b[1], b[2], b[3]);
+
+                // Prioridade 1: Radmin VPN (faixa 26.0.0.0/8)
+                if (b[0] == 26) {
+                    std::snprintf(bestIp, sizeof(bestIp), "%s", buf);
+                    break;
+                }
+                // Prioridade 2: LAN / outras VPNs privadas
+                if (!foundLan && b[0] != 127) {
+                    std::snprintf(bestIp, sizeof(bestIp), "%s", buf);
+                    foundLan = true;
+                }
+            }
+            freeaddrinfo(res);
+        }
+    }
+#endif
+    return bestIp;
+}
+
 std::vector<RemoteSpellEvent> NetManager::ConsumeSpellEvents() {
     std::vector<RemoteSpellEvent> out = std::move(spellEvents_);
     spellEvents_.clear();

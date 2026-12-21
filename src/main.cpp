@@ -160,11 +160,31 @@ int main() {
             showDebugHud = !showDebugHud;
         }
         if (IsKeyPressed(KEY_F5)) {
-            net.StartHost(NetManager::kDefaultPort);
+            if (net.StartHost(NetManager::kDefaultPort)) {
+                const char* ip = NetManager::GetBestLocalIP();
+                const char* copyStr = TextFormat("%s:%u", ip, NetManager::kDefaultPort);
+                SetClipboardText(copyStr);
+                game.ShowMessage(TextFormat("Host aberto! IP copiado: %s", copyStr), 4.0f);
+            }
         } else if (IsKeyPressed(KEY_F6)) {
-            net.Connect("127.0.0.1", NetManager::kDefaultPort);
+            const char* clip = GetClipboardText();
+            char targetIp[64] = "127.0.0.1";
+            uint16_t targetPort = NetManager::kDefaultPort;
+            if (clip && clip[0] != '\0') {
+                int a = 0, b = 0, c = 0, d = 0, p = 0;
+                if (std::sscanf(clip, "%d.%d.%d.%d:%d", &a, &b, &c, &d, &p) == 5 && p > 0 && p <= 65535) {
+                    std::snprintf(targetIp, sizeof(targetIp), "%d.%d.%d.%d", a, b, c, d);
+                    targetPort = static_cast<uint16_t>(p);
+                } else if (std::sscanf(clip, "%d.%d.%d.%d", &a, &b, &c, &d) == 4) {
+                    std::snprintf(targetIp, sizeof(targetIp), "%d.%d.%d.%d", a, b, c, d);
+                }
+            }
+            if (net.Connect(targetIp, targetPort)) {
+                game.ShowMessage(TextFormat("Conectando em %s:%u...", targetIp, targetPort), 3.0f);
+            }
         } else if (IsKeyPressed(KEY_F7)) {
             net.Disconnect();
+            game.ShowMessage("Desconectado da rede.", 2.0f);
         }
 
         if (IsKeyPressed(KEY_ONE)) {
