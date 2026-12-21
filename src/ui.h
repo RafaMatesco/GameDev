@@ -29,7 +29,8 @@ public:
 
     // Desenha minimapa ou mapa expandido ([M]) focado no jogador sem travar controles.
     void DrawMapWidget(Rectangle rect, const World& world, const Player& player, const ExtractionState& game,
-                       const std::unordered_map<uint32_t, RemotePlayer>* remotePlayers, bool isHub, bool expanded) const;
+                       const std::unordered_map<uint32_t, RemotePlayer>* remotePlayers, bool isHub, bool expanded,
+                       uint32_t localPartyId = 0) const;
 
 private:
     Font font_{};

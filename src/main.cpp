@@ -147,6 +147,7 @@ int main() {
     CameraModeView viewMode = CameraModeView::ThirdPerson;
     bool showDebugHud = false;
     bool mapExpanded = false;
+    bool partyMenuOpen = false;
     bool cursorEnabled = false;
     bool shouldQuit = false;
     float netSendTimer = 0.0f;
@@ -172,6 +173,8 @@ int main() {
                 pausePage = PausePage::Main;
             } else if (pausePage == PausePage::Main) {
                 pausePage = PausePage::None;
+            } else if (partyMenuOpen) {
+                partyMenuOpen = false;
             } else if (hubStation != HubStation::None) {
                 hubStation = HubStation::None;
             } else if (game.openVaultIndex != -1 || game.inventoryOpen) {
@@ -185,6 +188,9 @@ int main() {
         if (pausePage == PausePage::None && game.phase != RunPhase::MainMenu) {
             if (IsKeyPressed(KEY_M)) {
                 mapExpanded = !mapExpanded;
+            }
+            if (IsKeyPressed(KEY_P)) {
+                partyMenuOpen = !partyMenuOpen;
             }
             if (IsKeyPressed(KEY_F5)) {
                 if (net.StartHost(NetManager::kDefaultPort)) {
@@ -226,7 +232,7 @@ int main() {
             : (game.activeContract == ContractId::SolarTower ? solarWorld
             : (game.activeContract == ContractId::ArcaneAbyss ? abyssWorld : windWorld));
 
-        bool uiOpen = isMenu || (pausePage != PausePage::None) || (game.phase == RunPhase::Extracted || game.phase == RunPhase::Defeated);
+        bool uiOpen = isMenu || partyMenuOpen || (pausePage != PausePage::None) || (game.phase == RunPhase::Extracted || game.phase == RunPhase::Defeated);
         const char* hubPrompt = nullptr;
 
         if (isMenu && menuEditField != 0) {
@@ -398,6 +404,44 @@ int main() {
             }
         }
 
+        // PvP (Patch 5): colisão de projéteis locais com jogadores remotos rivais
+        if (game.phase == RunPhase::Playing && net.IsConnected()) {
+            const float dmgMult = game.save.GetDamageMultiplier();
+            for (auto pit = magic.projectiles.begin(); pit != magic.projectiles.end();) {
+                bool hitPlayer = false;
+                if (pit->damage > 0.0f) {
+                    for (const auto& [rid, rp] : net.GetRemotePlayers()) {
+                        if (rp.isHub || net.IsFriendly(rp)) continue;
+                        Vector3 rpCenter = Vector3Add(rp.position, Vector3{ 0.0f, Player::kHeight * 0.5f, 0.0f });
+                        if (Vector3Distance(pit->position, rpCenter) <= Player::kRadius + pit->radius + 0.25f) {
+                            float dealt = pit->damage * dmgMult;
+                            net.SendPvPHit(rid, dealt);
+                            magic.SpawnBurst(pit->position, pit->color, 8, 4.5f);
+                            const char* rname = (rp.name[0] != '\0') ? rp.name : TextFormat("Player %u", rid);
+                            game.AddKillFeed(TextFormat("PvP: acertou %s (-%.0f HP)", rname, dealt), Color{ 255, 130, 115, 255 });
+                            hitPlayer = true;
+                            break;
+                        }
+                    }
+                }
+                if (hitPlayer) pit = magic.projectiles.erase(pit);
+                else ++pit;
+            }
+        }
+
+        // PvP: aplica dano recebido de outros jogadores
+        for (const auto& hit : net.ConsumeHitEvents()) {
+            if (game.phase == RunPhase::Playing) {
+                player.hp = std::max(0.0f, player.hp - hit.damage);
+                game.AddKillFeed(TextFormat("PvP: recebeu -%.0f HP!", hit.damage), Color{ 255, 85, 95, 255 });
+                if (player.hp <= 0.0f) {
+                    game.phase = RunPhase::Defeated;
+                    game.save.Save();
+                    game.ShowMessage("Voce foi eliminado em PvP!", 4.0f);
+                }
+            }
+        }
+
         Camera3D camera = BuildPlayerCamera(player, activeWorld, viewMode);
         if (isMenu) {
             float t = static_cast<float>(GetTime()) * 0.18f;
@@ -458,7 +502,7 @@ int main() {
 
         // Mini-mapa fixo (canto superior esquerdo)
         if (!isMenu && !mapExpanded && pausePage == PausePage::None && (isHub || game.phase == RunPhase::Playing)) {
-            ui.DrawMapWidget(Rectangle{ 14.0f * s, 54.0f * s, 164.0f * s, 164.0f * s }, activeWorld, player, game, &net.GetRemotePlayers(), isHub, false);
+            ui.DrawMapWidget(Rectangle{ 14.0f * s, 54.0f * s, 164.0f * s, 164.0f * s }, activeWorld, player, game, &net.GetRemotePlayers(), isHub, false, net.GetPartyId());
         }
 
         // HUD de debug (DESATIVADA por padrão, alternada com [F3])
@@ -720,7 +764,56 @@ int main() {
             const float mw = static_cast<float>(sw) * 0.62f;
             const float mh = static_cast<float>(sh) * 0.62f;
             ui.DrawMapWidget(Rectangle{ (sw - mw) * 0.5f, (sh - mh) * 0.5f, mw, mh },
-                             activeWorld, player, game, &net.GetRemotePlayers(), isHub, true);
+                             activeWorld, player, game, &net.GetRemotePlayers(), isHub, true, net.GetPartyId());
+        }
+
+        // === PAINEL DE GRUPO (PARTY) & CLÃ ([P]) ===
+        if (partyMenuOpen && !isMenu && pausePage == PausePage::None) {
+            const float pw = 540.0f * s;
+            const float ph = 380.0f * s;
+            const float px = sw * 0.5f - pw * 0.5f;
+            const float py = sh * 0.5f - ph * 0.5f;
+            ui.DrawPanel(Rectangle{ px, py, pw, ph }, Color{ 18, 26, 40, 245 }, Color{ 85, 190, 255, 230 }, 0.05f);
+            ui.DrawTextSmooth("GRUPO (PARTY) & CLA", px + 22.0f * s, py + 18.0f * s, 21.0f * s, SKYBLUE);
+            if (ui.DrawButton(Rectangle{ px + pw - 96.0f * s, py + 14.0f * s, 78.0f * s, 30.0f * s }, "Fechar", 13.0f * s, Color{ 58, 36, 42, 235 }, Color{ 220, 100, 110, 220 })) {
+                partyMenuOpen = false;
+            }
+            ui.DrawTextSmooth(TextFormat("Voce: %s%s  |  Grupo atual: %s  |  Rede: %s",
+                                         game.save.clanTag.empty() ? "" : TextFormat("[%s] ", game.save.clanTag.c_str()),
+                                         game.save.playerName.c_str(),
+                                         net.GetPartyId() == 0 ? "SOLO" : TextFormat("Grupo #%u", net.GetPartyId()),
+                                         net.GetStatusText()),
+                              px + 22.0f * s, py + 52.0f * s, 13.5f * s, LIGHTGRAY);
+
+            ui.DrawTextSmooth("Escolha um Grupo (fogo amigo desativado entre aliados):", px + 22.0f * s, py + 84.0f * s, 13.5f * s, WHITE);
+            for (uint32_t g = 0; g <= 5; ++g) {
+                float bx = px + 22.0f * s + g * 84.0f * s;
+                bool active = (net.GetPartyId() == g);
+                const char* glbl = (g == 0) ? "Solo" : TextFormat("G%u", g);
+                if (ui.DrawButton(Rectangle{ bx, py + 108.0f * s, 76.0f * s, 36.0f * s }, glbl, 14.0f * s,
+                                  active ? Color{ 38, 86, 128, 242 } : Color{ 32, 40, 56, 230 },
+                                  active ? GOLD : SKYBLUE)) {
+                    net.SetPartyId(g);
+                }
+            }
+
+            ui.DrawTextSmooth(TextFormat("Jogadores Online (%d):", net.GetPeerCount()), px + 22.0f * s, py + 164.0f * s, 15.0f * s, GOLD);
+            if (net.GetRemotePlayers().empty()) {
+                ui.DrawTextSmooth("(nenhum outro jogador conectado — use F5 Host / F6 Join)", px + 22.0f * s, py + 194.0f * s, 13.5f * s, GRAY);
+            } else {
+                int idx = 0;
+                for (const auto& [rid, rp] : net.GetRemotePlayers()) {
+                    if (idx >= 5) break;
+                    bool ally = net.IsFriendly(rp);
+                    const char* rname = (rp.name[0] != '\0') ? rp.name : TextFormat("Player %u", rid);
+                    const char* rtag = (rp.clanTag[0] != '\0') ? TextFormat("[%s] ", rp.clanTag) : "";
+                    ui.DrawTextSmooth(TextFormat("- %s%s  (%s)  [%s]",
+                                                 rtag, rname, rp.isHub ? "Hub" : "Ilhas", ally ? "ALIADO" : "RIVAL"),
+                                      px + 24.0f * s, py + 194.0f * s + idx * 28.0f * s, 14.5f * s,
+                                      ally ? Color{ 100, 205, 255, 255 } : Color{ 255, 120, 120, 255 });
+                    idx++;
+                }
+            }
         }
 
         // Tela de fim de run (botões clicáveis!)

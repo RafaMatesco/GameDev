@@ -208,7 +208,8 @@ void UIManager::DrawAbilityCard(float x, float y, float width, float height, con
 }
 
 void UIManager::DrawMapWidget(Rectangle rect, const World& world, const Player& player, const ExtractionState& game,
-                              const std::unordered_map<uint32_t, RemotePlayer>* remotePlayers, bool isHub, bool expanded) const {
+                              const std::unordered_map<uint32_t, RemotePlayer>* remotePlayers, bool isHub, bool expanded,
+                              uint32_t localPartyId) const {
     const float s = GetUIScale(GetScreenHeight());
     Color bg = expanded ? Color{ 14, 20, 30, 215 } : Color{ 16, 22, 34, 195 };
     Color border = expanded ? Color{ 110, 205, 255, 230 } : Color{ 255, 255, 255, 130 };
@@ -265,12 +266,14 @@ void UIManager::DrawMapWidget(Rectangle rect, const World& world, const Player& 
         }
     }
 
-    // Jogadores remotos
+    // Jogadores remotos (azul = aliado do grupo, vermelho = rival)
     if (remotePlayers) {
         for (const auto& [id, rp] : *remotePlayers) {
             if (rp.isHub != isHub) continue;
             Vector2 p = toMap(rp.position);
-            DrawCircleV(p, expanded ? 5.5f : 3.5f, Color{ 95, 245, 190, 255 });
+            bool ally = (localPartyId != 0 && rp.partyId == localPartyId);
+            Color rc = ally ? Color{ 85, 190, 255, 255 } : Color{ 255, 95, 95, 255 };
+            DrawCircleV(p, expanded ? 5.5f : 3.5f, rc);
         }
     }
 
