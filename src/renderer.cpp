@@ -137,15 +137,7 @@ void Renderer::DrawScene(const World& world, const Player& player, const MagicSy
             DrawCube(Vector3{ block.center.x, block.center.y + 3.6f, block.center.z }, block.size.x + 1.1f, 0.55f, 0.65f, Color{ 148, 164, 186, 255 });
         } else {
             DrawCubeV(block.center, block.size, block.color);
-            if (block.kind == BlockKind::Floor) {
-                // Base de rocha invertida sob cada ilha flutuante
-                float rockR = ((block.size.x < block.size.z) ? block.size.x : block.size.z) * 0.44f;
-                float rockH = 4.5f + rockR * 0.45f;
-                DrawCylinder(
-                    Vector3{ block.center.x, block.center.y - block.size.y * 0.5f - rockH * 0.5f, block.center.z },
-                    rockR, 0.6f, rockH, 8, Color{ 118, 128, 142, 255 }
-                );
-            } else if (block.kind == BlockKind::Solid && block.size.y >= 3.0f) {
+            if (block.kind == BlockKind::Solid && block.size.y >= 3.0f) {
                 // Capitel no topo de pilares
                 DrawCube(Vector3{ block.center.x, block.center.y + block.size.y * 0.5f + 0.18f, block.center.z },
                          block.size.x + 0.35f, 0.35f, block.size.z + 0.35f, Color{ 178, 192, 210, 255 });
