@@ -28,7 +28,50 @@ static bool HasLineOfSight(const World& world, const Vector3& from, const Vector
     return true;
 }
 
-static bool MoveEnemyWithCollision(Enemy& e, const World& world, float dx, float dz) {
+static bool HasGroundAt(const World& world, float x, float z, float footY) {
+    for (const auto& block : world.blocks) {
+        if (block.kind == BlockKind::Portal) continue;
+        BoundingBox bb = block.GetBounds();
+        if (x >= bb.min.x - 0.15f && x <= bb.max.x + 0.15f &&
+            z >= bb.min.z - 0.15f && z <= bb.max.z + 0.15f &&
+            bb.max.y >= footY - 1.4f && bb.max.y <= footY + 0.6f) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static const char* GetEnemyKindName(EnemyKind kind) {
+    if (kind == EnemyKind::Scout) return "Batedor";
+    if (kind == EnemyKind::Brute) return "Colosso";
+    return "Sentinela";
+}
+
+const char* ExtractionState::GetContractName(ContractId id) {
+    if (id == ContractId::SolarTower) return "Torre Solar";
+    if (id == ContractId::ArcaneAbyss) return "Abismo Arcano";
+    return "Ruinas do Vento";
+}
+
+void ExtractionState::AddKillFeed(const char* msg, Color color) {
+    KillFeedEntry entry{};
+    std::snprintf(entry.text, sizeof(entry.text), "%s", msg);
+    entry.color = color;
+    entry.lifetime = 4.5f;
+    entry.maxLifetime = 4.5f;
+    killFeed.insert(killFeed.begin(), entry);
+    if (killFeed.size() > 5) {
+        killFeed.pop_back();
+    }
+}
+
+static bool MoveEnemyWithCollision(Enemy& e, const World& world, float dx, float dz, bool avoidLedge) {
+    if (avoidLedge && e.grounded) {
+        if (!HasGroundAt(world, e.position.x + dx, e.position.z + dz, e.position.y)) {
+            return true; // evita andar cegamente para fora da borda
+        }
+    }
+
     bool blocked = false;
     e.position.x += dx;
     BoundingBox eb = e.GetBounds();
@@ -76,6 +119,8 @@ void ExtractionState::SpawnEnemy(EnemyKind kind, const Vector3& a, const Vector3
     e.patrolA = a;
     e.patrolB = b;
     e.goingToB = true;
+    e.velocityY = 0.0f;
+    e.grounded = true;
     e.strafeSign = ((enemies.size() % 2) == 0) ? 1.0f : -1.0f;
 
     switch (kind) {
@@ -108,16 +153,19 @@ void ExtractionState::SpawnEnemy(EnemyKind kind, const Vector3& a, const Vector3
     enemies.push_back(e);
 }
 
-void ExtractionState::ResetRun(bool goToPlaying) {
+void ExtractionState::ResetRun(bool goToPlaying, ContractId contract) {
+    activeContract = contract;
     phase = goToPlaying ? RunPhase::Playing : RunPhase::Hub;
     vaults.clear();
     enemies.clear();
     enemyProjectiles.clear();
+    killFeed.clear();
 
     bagGold = 0;
     enemiesDefeated = 0;
     alarmLevel = 0;
-    collapseTimer = maxCollapseTimer;
+    collapseTimer = (contract == ContractId::ArcaneAbyss) ? 115.0f : (contract == ContractId::SolarTower ? 135.0f : 150.0f);
+    maxCollapseTimer = collapseTimer;
     extractProgress = 0.0f;
     playerInPortal = false;
     nearClosedVault = false;
@@ -130,38 +178,59 @@ void ExtractionState::ResetRun(bool goToPlaying) {
     statusMessage = "";
     statusTimer = 0.0f;
 
-    // Ilha Central: cofre principal + 2 cofres nas plataformas elevadas
-    vaults.push_back({ { 0.0f, 0.9f, -3.5f }, 300, 0.0f, 2.0f, false, true, false, RollVaultLoot(true, false) });
-    vaults.push_back({ { -13.5f, 4.1f, -5.5f }, 150, 0.0f, 1.4f, false, false, false, RollVaultLoot(false, false) });
-    vaults.push_back({ {  13.5f, 3.3f, -3.5f }, 150, 0.0f, 1.4f, false, false, false, RollVaultLoot(false, false) });
+    if (contract == ContractId::WindRuins) {
+        portalCenter = Vector3{ 0.0f, 0.1f, 14.0f };
+        vaults.push_back({ { 0.0f, 0.9f, -3.5f }, 300, 0.0f, 2.0f, false, true, false, RollVaultLoot(true, false) });
+        vaults.push_back({ { -13.5f, 4.1f, -5.5f }, 150, 0.0f, 1.4f, false, false, false, RollVaultLoot(false, false) });
+        vaults.push_back({ {  13.5f, 3.3f, -3.5f }, 150, 0.0f, 1.4f, false, false, false, RollVaultLoot(false, false) });
+        vaults.push_back({ { -36.5f, 2.1f,  0.0f }, 220, 0.0f, 1.7f, false, false, true, RollVaultLoot(false, true) });
+        vaults.push_back({ {  38.0f, 2.4f, -1.0f }, 220, 0.0f, 1.7f, false, false, true, RollVaultLoot(false, true) });
 
-    // Ilha Oeste e Ilha Leste: cofres extras de alto valor
-    vaults.push_back({ { -36.5f, 2.1f,  0.0f }, 220, 0.0f, 1.7f, false, false, true, RollVaultLoot(false, true) });
-    vaults.push_back({ {  38.0f, 2.4f, -1.0f }, 220, 0.0f, 1.7f, false, false, true, RollVaultLoot(false, true) });
+        SpawnEnemy(EnemyKind::Sentry, { -4.5f, 0.0f, -9.5f }, {  4.5f, 0.0f, -9.5f });
+        SpawnEnemy(EnemyKind::Scout,  { -8.5f, 0.0f,  5.5f }, { -8.5f, 0.0f, -3.5f });
+        SpawnEnemy(EnemyKind::Scout,  {  8.5f, 0.0f, -3.5f }, {  8.5f, 0.0f,  5.5f });
+        SpawnEnemy(EnemyKind::Brute,  { -35.0f, 0.5f, -4.5f }, { -35.0f, 0.5f, 4.5f });
+        SpawnEnemy(EnemyKind::Scout,  { -40.0f, 0.5f,  4.0f }, { -40.0f, 0.5f, -4.0f });
+        SpawnEnemy(EnemyKind::Brute,  { 36.0f, 0.75f,  4.0f }, { 36.0f, 0.75f, -5.0f });
+        SpawnEnemy(EnemyKind::Sentry, { 40.5f, 0.75f, -4.0f }, { 40.5f, 0.75f,  2.5f });
+    } else if (contract == ContractId::SolarTower) {
+        portalCenter = Vector3{ 0.0f, 0.1f, 11.0f };
+        vaults.push_back({ { 0.0f, 0.9f, -2.5f }, 360, 0.0f, 2.0f, false, true, false, RollVaultLoot(true, true) });
+        vaults.push_back({ { 0.0f, 7.6f,  0.0f }, 420, 0.0f, 2.1f, false, true, true, RollVaultLoot(true, true) });
+        vaults.push_back({ { -9.0f, 2.0f,  4.0f }, 180, 0.0f, 1.5f, false, false, false, RollVaultLoot(false, true) });
 
-    // Guardas variados nas 3 ilhas
-    SpawnEnemy(EnemyKind::Sentry, { -4.5f, 0.0f, -9.5f }, {  4.5f, 0.0f, -9.5f });
-    SpawnEnemy(EnemyKind::Scout,  { -8.5f, 0.0f,  5.5f }, { -8.5f, 0.0f, -3.5f });
-    SpawnEnemy(EnemyKind::Scout,  {  8.5f, 0.0f, -3.5f }, {  8.5f, 0.0f,  5.5f });
+        SpawnEnemy(EnemyKind::Sentry, { -5.0f, 0.0f, -8.0f }, {  5.0f, 0.0f, -8.0f });
+        SpawnEnemy(EnemyKind::Scout,  {  7.0f, 0.0f,  3.0f }, {  7.0f, 0.0f, -5.0f });
+        SpawnEnemy(EnemyKind::Brute,  {  0.0f, 6.9f,  0.0f }, {  1.5f, 6.9f,  0.0f });
+    } else {
+        portalCenter = Vector3{ 0.0f, 0.1f, 14.0f };
+        vaults.push_back({ {   0.0f, 1.2f,  -4.0f }, 450, 0.0f, 2.0f, false, true, true, RollVaultLoot(true, true) });
+        vaults.push_back({ { -20.0f, 2.2f,  -5.0f }, 320, 0.0f, 1.7f, false, false, true, RollVaultLoot(true, true) });
+        vaults.push_back({ {  20.0f, 2.2f,  -5.0f }, 320, 0.0f, 1.7f, false, false, true, RollVaultLoot(true, true) });
+        vaults.push_back({ {   0.0f, 3.4f, -24.0f }, 520, 0.0f, 2.2f, false, true, true, RollVaultLoot(true, true) });
 
-    // Ilha Oeste
-    SpawnEnemy(EnemyKind::Brute,  { -35.0f, 0.5f, -4.5f }, { -35.0f, 0.5f, 4.5f });
-    SpawnEnemy(EnemyKind::Scout,  { -40.0f, 0.5f,  4.0f }, { -40.0f, 0.5f, -4.0f });
-
-    // Ilha Leste
-    SpawnEnemy(EnemyKind::Brute,  { 36.0f, 0.75f,  4.0f }, { 36.0f, 0.75f, -5.0f });
-    SpawnEnemy(EnemyKind::Sentry, { 40.5f, 0.75f, -4.0f }, { 40.5f, 0.75f,  2.5f });
+        SpawnEnemy(EnemyKind::Scout,  {  -2.5f, 0.5f,  -6.5f }, {  2.5f, 0.5f,  -6.5f });
+        SpawnEnemy(EnemyKind::Brute,  { -20.0f, 1.5f,  -3.5f }, {-20.0f, 1.5f,  -6.5f });
+        SpawnEnemy(EnemyKind::Brute,  {  20.0f, 1.5f,  -3.5f }, { 20.0f, 1.5f,  -6.5f });
+        SpawnEnemy(EnemyKind::Sentry, {   0.0f, 2.7f, -22.0f }, {  0.0f, 2.7f, -26.0f });
+    }
 
     if (goToPlaying) {
         save.totalRuns++;
         save.Save();
-        ShowMessage("Explore as 3 ilhas, roube os cofres [F] e extraia!", 3.5f);
+        ShowMessage(TextFormat("Contrato: %s — Roube [F] e extraia!", GetContractName(contract)), 3.5f);
     }
 }
 
 void ExtractionState::Update(Player& player, const World& world, MagicSystem& magic, float dt) {
     if (statusTimer > 0.0f) {
         statusTimer = std::max(0.0f, statusTimer - dt);
+    }
+
+    for (auto it = killFeed.begin(); it != killFeed.end();) {
+        it->lifetime -= dt;
+        if (it->lifetime <= 0.0f) it = killFeed.erase(it);
+        else ++it;
     }
 
     if (phase != RunPhase::Playing) {
@@ -245,6 +314,7 @@ void ExtractionState::Update(Player& player, const World& world, MagicSystem& ma
                     save.totalKills++;
                     bagGold += e.rewardGold;
                     magic.SpawnBurst(enemyCenter, Color{ 255, 195, 80, 255 }, 16, 5.5f);
+                    AddKillFeed(TextFormat("Voce derrotou %s (+%dg)", GetEnemyKindName(e.kind), e.rewardGold), Color{ 255, 225, 130, 255 });
                 }
                 hitEnemy = true;
                 break;
@@ -257,7 +327,7 @@ void ExtractionState::Update(Player& player, const World& world, MagicSystem& ma
         }
     }
 
-    // 3) Empurrão de inimigos por ondas de choque gravitacionais (com colisão AABB)
+    // 3) Empurrão de inimigos por ondas de choque gravitacionais (PERMITE derrubar da ilha!)
     for (const auto& wave : magic.shockwaves) {
         if (wave.lifetime > wave.maxLifetime - 0.08f) {
             for (auto& e : enemies) {
@@ -267,15 +337,15 @@ void ExtractionState::Update(Player& player, const World& world, MagicSystem& ma
                 float dist = Vector3Length(diff);
                 if (dist > 0.01f && dist < wave.maxRadius) {
                     float resist = (e.kind == EnemyKind::Brute) ? 0.35f : 1.0f;
-                    Vector3 push = Vector3Scale(diff, (4.5f * resist * dt * 10.0f) / dist);
-                    MoveEnemyWithCollision(e, world, push.x, push.z);
+                    Vector3 push = Vector3Scale(diff, (5.5f * resist * dt * 10.0f) / dist);
+                    MoveEnemyWithCollision(e, world, push.x, push.z, false);
                     e.hitFlashTimer = 0.12f;
                 }
             }
         }
     }
 
-    // 4) IA aprimorada dos inimigos (colisão AABB, strafing, desvio de obstáculo e linha de visão)
+    // 4) IA aprimorada + consciência de borda + gravidade real dos inimigos
     const float detectRange = 13.0f + alarmLevel * 3.0f;
     for (auto& e : enemies) {
         if (!e.alive) continue;
@@ -287,12 +357,36 @@ void ExtractionState::Update(Player& player, const World& world, MagicSystem& ma
             e.strafeTimer = (e.kind == EnemyKind::Scout) ? 1.4f : 2.6f;
         }
 
+        // Gravidade real: se for jogado para fora da plataforma, cai no vazio!
+        e.velocityY -= 20.0f * dt;
+        e.position.y += e.velocityY * dt;
+        e.grounded = false;
+        BoundingBox eb = e.GetBounds();
+        for (const auto& block : world.blocks) {
+            if (block.kind == BlockKind::Portal) continue;
+            BoundingBox bb = block.GetBounds();
+            if (OverlapsXZ(eb, bb) && OverlapsY(eb, bb) && e.velocityY <= 0.0f && (eb.min.y >= bb.max.y - 1.2f)) {
+                e.position.y = bb.max.y;
+                e.velocityY = 0.0f;
+                e.grounded = true;
+                eb = e.GetBounds();
+            }
+        }
+        if (e.position.y < -12.0f) {
+            e.alive = false;
+            enemiesDefeated++;
+            save.totalKills++;
+            bagGold += e.rewardGold;
+            AddKillFeed(TextFormat("%s caiu no vazio! (+%dg)", GetEnemyKindName(e.kind), e.rewardGold), Color{ 120, 235, 255, 255 });
+            continue;
+        }
+
         Vector3 toPlayer = Vector3Subtract(player.position, e.position);
         float verticalDiff = std::fabs(toPlayer.y);
         toPlayer.y = 0.0f;
         float distToPlayer = Vector3Length(toPlayer);
 
-        if (distToPlayer <= detectRange && verticalDiff < 5.0f) {
+        if (e.grounded && distToPlayer <= detectRange && verticalDiff < 5.0f) {
             Vector3 dir = (distToPlayer > 0.01f) ? Vector3Scale(toPlayer, 1.0f / distToPlayer) : Vector3{ 0.0f, 0.0f, 1.0f };
             Vector3 side{ -dir.z * e.strafeSign, 0.0f, dir.x * e.strafeSign };
             float speed = e.baseSpeed + alarmLevel * 0.4f;
@@ -303,19 +397,16 @@ void ExtractionState::Update(Player& player, const World& world, MagicSystem& ma
             } else if (distToPlayer < e.preferredDist - 2.0f && e.kind != EnemyKind::Brute) {
                 moveVec = Vector3Subtract(moveVec, Vector3Scale(dir, 0.7f));
             }
-            // Strafing mais intenso para Batedores
             float strafeWeight = (e.kind == EnemyKind::Scout) ? 1.0f : 0.45f;
             moveVec = Vector3Add(moveVec, Vector3Scale(side, strafeWeight));
 
             if (Vector3LengthSqr(moveVec) > 0.0001f) {
                 moveVec = Vector3Scale(Vector3Normalize(moveVec), speed * dt);
-                if (MoveEnemyWithCollision(e, world, moveVec.x, moveVec.z)) {
-                    // Se bateu em um obstáculo, tenta contornar lateralmente
-                    MoveEnemyWithCollision(e, world, side.x * speed * dt, side.z * speed * dt);
+                if (MoveEnemyWithCollision(e, world, moveVec.x, moveVec.z, true)) {
+                    MoveEnemyWithCollision(e, world, side.x * speed * dt, side.z * speed * dt, true);
                 }
             }
 
-            // Só atira se tiver linha de visão limpa
             Vector3 spawnPos = Vector3Add(e.position, Vector3{ 0.0f, e.height * 0.68f, 0.0f });
             Vector3 targetPos = Vector3Add(player.position, Vector3{ 0.0f, 1.05f, 0.0f });
             if (e.attackCooldown <= 0.0f && HasLineOfSight(world, spawnPos, targetPos)) {
@@ -337,7 +428,7 @@ void ExtractionState::Update(Player& player, const World& world, MagicSystem& ma
                     enemyProjectiles.push_back({ spawnPos, Vector3Scale(shotDir, 15.5f), 0.24f, 12.0f + alarmLevel * 2.0f, 3.2f, { 255, 58, 88, 255 } });
                 }
             }
-        } else {
+        } else if (e.grounded) {
             Vector3 target = e.goingToB ? e.patrolB : e.patrolA;
             Vector3 toTarget = Vector3Subtract(target, e.position);
             toTarget.y = 0.0f;
@@ -346,7 +437,7 @@ void ExtractionState::Update(Player& player, const World& world, MagicSystem& ma
                 e.goingToB = !e.goingToB;
             } else {
                 Vector3 dir = Vector3Scale(toTarget, 1.0f / dist);
-                if (MoveEnemyWithCollision(e, world, dir.x * (e.baseSpeed * 0.65f) * dt, dir.z * (e.baseSpeed * 0.65f) * dt)) {
+                if (MoveEnemyWithCollision(e, world, dir.x * (e.baseSpeed * 0.65f) * dt, dir.z * (e.baseSpeed * 0.65f) * dt, true)) {
                     e.goingToB = !e.goingToB;
                 }
             }

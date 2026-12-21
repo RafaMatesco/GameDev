@@ -9,16 +9,30 @@
 #include <vector>
 
 enum class RunPhase {
+    MainMenu,
     Hub,
     Playing,
     Extracted,
     Defeated
 };
 
+enum class ContractId {
+    WindRuins,
+    SolarTower,
+    ArcaneAbyss
+};
+
 enum class EnemyKind {
     Sentry, // equilibrado
     Scout,  // rápido, menor, dá strafe e atira rápido
     Brute   // grande, lento, resistente, rajada de 3 orbes pesados
+};
+
+struct KillFeedEntry {
+    char text[96]{};
+    Color color{ WHITE };
+    float lifetime = 4.5f;
+    float maxLifetime = 4.5f;
 };
 
 struct Vault {
@@ -38,6 +52,9 @@ struct Enemy {
     Vector3 patrolA{};
     Vector3 patrolB{};
     bool goingToB = true;
+
+    float velocityY = 0.0f;
+    bool grounded = true;
 
     float hp = 60.0f;
     float maxHp = 60.0f;
@@ -65,10 +82,12 @@ struct EnemyProjectile {
 };
 
 struct ExtractionState {
-    RunPhase phase = RunPhase::Hub;
+    RunPhase phase = RunPhase::MainMenu;
+    ContractId activeContract = ContractId::WindRuins;
     std::vector<Vault> vaults;
     std::vector<Enemy> enemies;
     std::vector<EnemyProjectile> enemyProjectiles;
+    std::vector<KillFeedEntry> killFeed;
 
     SaveData save{};
     Inventory backpack{};
@@ -93,8 +112,10 @@ struct ExtractionState {
     const char* statusMessage = "";
     float statusTimer = 0.0f;
 
-    void ResetRun(bool goToPlaying = true);
+    void ResetRun(bool goToPlaying = true, ContractId contract = ContractId::WindRuins);
     void Update(Player& player, const World& world, MagicSystem& magic, float dt);
     void ShowMessage(const char* msg, float duration = 2.5f);
+    void AddKillFeed(const char* msg, Color color = WHITE);
     void SpawnEnemy(EnemyKind kind, const Vector3& a, const Vector3& b);
+    static const char* GetContractName(ContractId id);
 };
