@@ -125,25 +125,46 @@ void Renderer::DrawScene(const World& world, const Player& player, const MagicSy
         BeginShaderMode(toonShader_);
     }
 
+    const float time = static_cast<float>(GetTime());
+
     for (const auto& block : world.blocks) {
         if (block.kind == BlockKind::Portal) {
             DrawCylinder(block.center, block.size.x * 0.5f, block.size.x * 0.5f, block.size.y, 24, block.color);
+            // Arco de pedra do portal
+            float archX = block.size.x * 0.52f;
+            DrawCube(Vector3{ block.center.x - archX, block.center.y + 1.8f, block.center.z }, 0.55f, 3.6f, 0.55f, Color{ 125, 140, 162, 255 });
+            DrawCube(Vector3{ block.center.x + archX, block.center.y + 1.8f, block.center.z }, 0.55f, 3.6f, 0.55f, Color{ 125, 140, 162, 255 });
+            DrawCube(Vector3{ block.center.x, block.center.y + 3.6f, block.center.z }, block.size.x + 1.1f, 0.55f, 0.65f, Color{ 148, 164, 186, 255 });
         } else {
             DrawCubeV(block.center, block.size, block.color);
+            if (block.kind == BlockKind::Floor) {
+                // Base de rocha invertida sob cada ilha flutuante
+                float rockR = ((block.size.x < block.size.z) ? block.size.x : block.size.z) * 0.44f;
+                float rockH = 4.5f + rockR * 0.45f;
+                DrawCylinder(
+                    Vector3{ block.center.x, block.center.y - block.size.y * 0.5f - rockH * 0.5f, block.center.z },
+                    rockR, 0.6f, rockH, 8, Color{ 118, 128, 142, 255 }
+                );
+            } else if (block.kind == BlockKind::Solid && block.size.y >= 3.0f) {
+                // Capitel no topo de pilares
+                DrawCube(Vector3{ block.center.x, block.center.y + block.size.y * 0.5f + 0.18f, block.center.z },
+                         block.size.x + 0.35f, 0.35f, block.size.z + 0.35f, Color{ 178, 192, 210, 255 });
+            }
         }
     }
 
-    // Cofres interativos
+    // Cofres detalhados (corpo + tampa + fecho dourado)
     for (const auto& v : game.vaults) {
         float s = v.isMain ? 1.45f : 0.95f;
-        Color c = v.opened ? Color{ 105, 108, 114, 255 } : (v.isMain ? Color{ 252, 200, 58, 255 } : Color{ 238, 178, 72, 255 });
-        DrawCube(v.position, s, s * 0.85f, s * 0.85f, c);
-        if (!v.opened) {
-            DrawCubeWires(v.position, s + 0.06f, s * 0.85f + 0.06f, s * 0.85f + 0.06f, Color{ 255, 245, 180, 255 });
-        }
+        Color bodyC = v.opened ? Color{ 92, 95, 102, 255 } : Color{ 138, 86, 42, 255 };
+        Color trimC = v.opened ? Color{ 125, 128, 134, 255 } : (v.isMain ? Color{ 252, 200, 58, 255 } : Color{ 238, 178, 72, 255 });
+        DrawCube(v.position, s, s * 0.58f, s * 0.78f, bodyC);
+        float lidOffset = v.opened ? (s * 0.46f) : (s * 0.34f);
+        DrawCube(Vector3Add(v.position, Vector3{ 0.0f, lidOffset, 0.0f }), s * 1.04f, s * 0.28f, s * 0.82f, trimC);
+        DrawCube(Vector3Add(v.position, Vector3{ 0.0f, 0.05f, s * 0.41f }), s * 0.22f, s * 0.24f, 0.12f, GOLD);
     }
 
-    // Guardas / Golens (Sentry, Scout, Brute)
+    // Guardas / Golens com silhuetas únicas (Sentry, Scout, Brute)
     for (const auto& e : game.enemies) {
         if (!e.alive) continue;
         Color baseBody = { 182, 62, 74, 255 };
@@ -153,12 +174,12 @@ void Renderer::DrawScene(const World& world, const Player& player, const MagicSy
         if (e.kind == EnemyKind::Scout) {
             baseBody = { 235, 148, 48, 255 };
             baseHead = { 125, 70, 22, 255 };
-            bodyW = 0.65f; bodyH = 1.0f; bodyD = 0.55f;
-            headR = 0.25f;
+            bodyW = 0.62f; bodyH = 0.98f; bodyD = 0.52f;
+            headR = 0.24f;
         } else if (e.kind == EnemyKind::Brute) {
             baseBody = { 118, 42, 108, 255 };
             baseHead = { 62, 24, 58, 255 };
-            bodyW = 1.45f; bodyH = 1.95f; bodyD = 1.15f;
+            bodyW = 1.48f; bodyH = 1.98f; bodyD = 1.18f;
             headR = 0.48f;
         }
 
@@ -166,42 +187,64 @@ void Renderer::DrawScene(const World& world, const Player& player, const MagicSy
         Color headColor = (e.hitFlashTimer > 0.0f) ? WHITE : baseHead;
         Vector3 bodyCenter = Vector3Add(e.position, Vector3{ 0.0f, bodyH * 0.5f + 0.1f, 0.0f });
         DrawCube(bodyCenter, bodyW, bodyH, bodyD, bodyColor);
-        DrawSphere(Vector3Add(e.position, Vector3{ 0.0f, bodyH + headR * 0.95f + 0.1f, 0.0f }), headR, headColor);
+        Vector3 headPos = Vector3Add(e.position, Vector3{ 0.0f, bodyH + headR * 0.95f + 0.1f, 0.0f });
+        DrawSphere(headPos, headR, headColor);
+
+        // Detalhes por arquétipo
+        if (e.kind == EnemyKind::Sentry) {
+            // Escudo lateral e visor brilhante
+            DrawCube(Vector3Add(bodyCenter, Vector3{ bodyW * 0.62f, 0.05f, 0.18f }), 0.18f, 0.95f, 0.68f, Color{ 152, 165, 182, 255 });
+            DrawCube(Vector3Add(headPos, Vector3{ 0.0f, 0.0f, headR * 0.85f }), 0.36f, 0.12f, 0.10f, Color{ 255, 110, 110, 255 });
+        } else if (e.kind == EnemyKind::Scout) {
+            // Aletas/asas laterais ágeis
+            DrawCube(Vector3Add(bodyCenter, Vector3{ -bodyW * 0.72f, 0.18f, -0.15f }), 0.38f, 0.18f, 0.52f, Color{ 255, 198, 95, 255 });
+            DrawCube(Vector3Add(bodyCenter, Vector3{  bodyW * 0.72f, 0.18f, -0.15f }), 0.38f, 0.18f, 0.52f, Color{ 255, 198, 95, 255 });
+        } else if (e.kind == EnemyKind::Brute) {
+            // Ombreiras largas e núcleo brilhante no peito
+            DrawCube(Vector3Add(bodyCenter, Vector3{ -bodyW * 0.62f, bodyH * 0.32f, 0.0f }), 0.55f, 0.55f, 0.95f, Color{ 82, 32, 78, 255 });
+            DrawCube(Vector3Add(bodyCenter, Vector3{  bodyW * 0.62f, bodyH * 0.32f, 0.0f }), 0.55f, 0.55f, 0.95f, Color{ 82, 32, 78, 255 });
+            DrawSphere(Vector3Add(bodyCenter, Vector3{ 0.0f, 0.18f, bodyD * 0.52f }), 0.28f, Color{ 245, 95, 255, 255 });
+        }
     }
 
-    if (drawPlayerModel) {
-        Color robeColor = (player.activeClass == ClassType::FireMage)
-            ? Color{ 218, 92, 54, 255 }
-            : Color{ 122, 74, 206, 255 };
-        Vector3 bodyCenter = Vector3Add(player.position, Vector3{ 0.0f, 0.85f, 0.0f });
+    auto drawStylizedCharacter = [&](const Vector3& pos, float yaw, ClassType cls, bool isRemote) {
+        Color robeColor = (cls == ClassType::FireMage)
+            ? (isRemote ? Color{ 230, 118, 66, 255 } : Color{ 218, 92, 54, 255 })
+            : (isRemote ? Color{ 148, 98, 228, 255 } : Color{ 122, 74, 206, 255 });
+        Color accentColor = (cls == ClassType::FireMage)
+            ? Color{ 255, 165, 65, 255 }
+            : Color{ 195, 115, 255, 255 };
+
+        Vector3 right{ std::cos(yaw), 0.0f, std::sin(yaw) };
+        Vector3 bodyCenter = Vector3Add(pos, Vector3{ 0.0f, 0.85f, 0.0f });
         DrawCapsule(
-            Vector3Add(player.position, Vector3{ 0.0f, 0.35f, 0.0f }),
-            Vector3Add(player.position, Vector3{ 0.0f, 1.35f, 0.0f }),
-            Player::kRadius,
-            10,
-            6,
-            robeColor
+            Vector3Add(pos, Vector3{ 0.0f, 0.35f, 0.0f }),
+            Vector3Add(pos, Vector3{ 0.0f, 1.32f, 0.0f }),
+            Player::kRadius * 0.95f,
+            10, 6, robeColor
         );
-        DrawSphere(Vector3Add(bodyCenter, Vector3{ 0.0f, 0.72f, 0.0f }), 0.28f, Color{ 245, 220, 195, 255 });
+        // Ombreiras
+        DrawSphere(Vector3Add(bodyCenter, Vector3Add(Vector3Scale(right, -0.42f), Vector3{ 0.0f, 0.36f, 0.0f })), 0.22f, accentColor);
+        DrawSphere(Vector3Add(bodyCenter, Vector3Add(Vector3Scale(right,  0.42f), Vector3{ 0.0f, 0.36f, 0.0f })), 0.22f, accentColor);
+        // Cabeça + capuz/chapéu estilizado
+        Vector3 headPos = Vector3Add(bodyCenter, Vector3{ 0.0f, 0.72f, 0.0f });
+        DrawSphere(headPos, 0.27f, Color{ 245, 220, 195, 255 });
+        DrawCylinder(Vector3Add(headPos, Vector3{ 0.0f, 0.22f, 0.0f }), 0.34f, 0.06f, 0.42f, 10, robeColor);
+        // Grimório / Orbe mágico flutuante girando ao lado
+        float bob = std::sin(time * 3.5f + (isRemote ? 1.5f : 0.0f)) * 0.12f;
+        Vector3 orbPos = Vector3Add(bodyCenter, Vector3Add(Vector3Scale(right, 0.82f), Vector3{ 0.0f, 0.32f + bob, 0.0f }));
+        DrawCube(orbPos, 0.22f, 0.28f, 0.08f, accentColor);
+    };
+
+    if (drawPlayerModel) {
+        drawStylizedCharacter(player.position, player.yaw, player.activeClass, false);
     }
 
     // Jogadores remotos (ENet multiplayer)
     if (remotePlayers) {
         for (const auto& [id, rp] : *remotePlayers) {
             if (rp.isHub != isHub) continue;
-            Color robeColor = (rp.activeClass == ClassType::FireMage)
-                ? Color{ 230, 118, 66, 255 }
-                : Color{ 148, 98, 228, 255 };
-            Vector3 bodyCenter = Vector3Add(rp.position, Vector3{ 0.0f, 0.85f, 0.0f });
-            DrawCapsule(
-                Vector3Add(rp.position, Vector3{ 0.0f, 0.35f, 0.0f }),
-                Vector3Add(rp.position, Vector3{ 0.0f, 1.35f, 0.0f }),
-                Player::kRadius,
-                10,
-                6,
-                robeColor
-            );
-            DrawSphere(Vector3Add(bodyCenter, Vector3{ 0.0f, 0.72f, 0.0f }), 0.28f, Color{ 245, 220, 195, 255 });
+            drawStylizedCharacter(rp.position, rp.yaw, rp.activeClass, true);
         }
     }
 
