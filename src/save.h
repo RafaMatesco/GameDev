@@ -1,5 +1,8 @@
 #pragma once
 
+#include "inventory.h"
+#include <vector>
+
 struct SaveData {
     int bankGold = 0;
     int totalRuns = 0;
@@ -11,10 +14,14 @@ struct SaveData {
     int manaLevel = 0;   // +20 Mana máx por nível
     int damageLevel = 0; // +20% dano por nível
 
+    // Baú permanente (itens extraídos)
+    std::vector<ItemInstance> stashItems;
+
     int GetUpgradeCost(int currentLevel) const;
     float GetMaxHp() const;
     float GetMaxMana() const;
     float GetDamageMultiplier() const;
+    void AddToStash(int itemId, int quantity = 1);
 
     bool Load(const char* path = "save.dat");
     bool Save(const char* path = "save.dat") const;

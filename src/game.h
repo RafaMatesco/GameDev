@@ -1,6 +1,7 @@
 #pragma once
 
 #include "raylib.h"
+#include "inventory.h"
 #include "magic.h"
 #include "player.h"
 #include "save.h"
@@ -27,6 +28,8 @@ struct Vault {
     float openDuration = 1.6f;
     bool opened = false;
     bool isMain = false;
+    bool isOuterIsland = false;
+    std::vector<ItemInstance> loot;
 };
 
 struct Enemy {
@@ -68,6 +71,10 @@ struct ExtractionState {
     std::vector<EnemyProjectile> enemyProjectiles;
 
     SaveData save{};
+    Inventory backpack{};
+    int openVaultIndex = -1;
+    bool inventoryOpen = false;
+
     int bagGold = 0;
     int enemiesDefeated = 0;
     int alarmLevel = 0;
@@ -80,6 +87,7 @@ struct ExtractionState {
     float extractDuration = 3.5f;
     bool playerInPortal = false;
     bool nearClosedVault = false;
+    bool nearOpenedVault = false;
     float activeVaultProgress = 0.0f;
 
     const char* statusMessage = "";

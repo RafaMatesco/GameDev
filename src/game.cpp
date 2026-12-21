@@ -121,18 +121,22 @@ void ExtractionState::ResetRun(bool goToPlaying) {
     extractProgress = 0.0f;
     playerInPortal = false;
     nearClosedVault = false;
+    nearOpenedVault = false;
     activeVaultProgress = 0.0f;
+    openVaultIndex = -1;
+    inventoryOpen = false;
+    backpack.Clear();
     statusMessage = "";
     statusTimer = 0.0f;
 
     // Ilha Central: cofre principal + 2 cofres nas plataformas elevadas
-    vaults.push_back({ { 0.0f, 0.9f, -3.5f }, 300, 0.0f, 2.0f, false, true });
-    vaults.push_back({ { -13.5f, 4.1f, -5.5f }, 150, 0.0f, 1.4f, false, false });
-    vaults.push_back({ {  13.5f, 3.3f, -3.5f }, 150, 0.0f, 1.4f, false, false });
+    vaults.push_back({ { 0.0f, 0.9f, -3.5f }, 300, 0.0f, 2.0f, false, true, false, RollVaultLoot(true, false) });
+    vaults.push_back({ { -13.5f, 4.1f, -5.5f }, 150, 0.0f, 1.4f, false, false, false, RollVaultLoot(false, false) });
+    vaults.push_back({ {  13.5f, 3.3f, -3.5f }, 150, 0.0f, 1.4f, false, false, false, RollVaultLoot(false, false) });
 
     // Ilha Oeste e Ilha Leste: cofres extras de alto valor
-    vaults.push_back({ { -36.5f, 2.1f,  0.0f }, 220, 0.0f, 1.7f, false, false });
-    vaults.push_back({ {  38.0f, 2.4f, -1.0f }, 220, 0.0f, 1.7f, false, false });
+    vaults.push_back({ { -36.5f, 2.1f,  0.0f }, 220, 0.0f, 1.7f, false, false, true, RollVaultLoot(false, true) });
+    vaults.push_back({ {  38.0f, 2.4f, -1.0f }, 220, 0.0f, 1.7f, false, false, true, RollVaultLoot(false, true) });
 
     // Guardas variados nas 3 ilhas
     SpawnEnemy(EnemyKind::Sentry, { -4.5f, 0.0f, -9.5f }, {  4.5f, 0.0f, -9.5f });
@@ -173,38 +177,52 @@ void ExtractionState::Update(Player& player, const World& world, MagicSystem& ma
         return;
     }
 
-    // 1) Interação com cofres (segurar [F])
+    // 1) Interação com cofres (segurar [F] para abrir; apertar [F] em cofre aberto abre/fecha UI)
     nearClosedVault = false;
+    nearOpenedVault = false;
     activeVaultProgress = 0.0f;
-    for (auto& v : vaults) {
-        if (v.opened) continue;
+    for (int i = 0; i < static_cast<int>(vaults.size()); ++i) {
+        auto& v = vaults[i];
         float dist = Vector3Distance(player.position, v.position);
         if (dist <= 3.6f) {
-            nearClosedVault = true;
-            if (IsKeyDown(KEY_F)) {
-                v.openProgress += dt / v.openDuration;
-                activeVaultProgress = v.openProgress;
-                if (v.openProgress >= 1.0f) {
-                    v.openProgress = 1.0f;
-                    v.opened = true;
-                    bagGold += v.rewardGold;
-                    alarmLevel = std::min(3, alarmLevel + 1);
-                    magic.SpawnBurst(v.position, GOLD, 16, 5.2f);
-                    ShowMessage(v.isMain ? "Cofre Principal aberto! Alarme subiu!" : "Cofre aberto! +Ouro", 2.8f);
-
-                    if (alarmLevel == 1) {
-                        SpawnEnemy(EnemyKind::Scout, { -3.0f, 0.0f, 9.0f }, { 3.0f, 0.0f, 9.0f });
-                    } else if (alarmLevel == 2) {
-                        SpawnEnemy(EnemyKind::Brute, { -4.5f, 0.0f, -11.5f }, { 4.5f, 0.0f, -11.5f });
-                    }
+            if (v.opened) {
+                nearOpenedVault = true;
+                if (IsKeyPressed(KEY_F) && openVaultIndex == -1) {
+                    openVaultIndex = i;
+                    inventoryOpen = true;
                 }
             } else {
-                v.openProgress = std::max(0.0f, v.openProgress - dt * 0.5f);
-                activeVaultProgress = v.openProgress;
+                nearClosedVault = true;
+                if (IsKeyDown(KEY_F) && openVaultIndex == -1) {
+                    v.openProgress += dt / v.openDuration;
+                    activeVaultProgress = v.openProgress;
+                    if (v.openProgress >= 1.0f) {
+                        v.openProgress = 1.0f;
+                        v.opened = true;
+                        bagGold += v.rewardGold;
+                        alarmLevel = std::min(3, alarmLevel + 1);
+                        openVaultIndex = i;
+                        inventoryOpen = true;
+                        magic.SpawnBurst(v.position, GOLD, 16, 5.2f);
+                        ShowMessage(v.isMain ? "Cofre Principal aberto! Pegue os itens!" : "Cofre aberto! Pegue os itens!", 2.8f);
+
+                        if (alarmLevel == 1) {
+                            SpawnEnemy(EnemyKind::Scout, { -3.0f, 0.0f, 9.0f }, { 3.0f, 0.0f, 9.0f });
+                        } else if (alarmLevel == 2) {
+                            SpawnEnemy(EnemyKind::Brute, { -4.5f, 0.0f, -11.5f }, { 4.5f, 0.0f, -11.5f });
+                        }
+                    }
+                } else {
+                    v.openProgress = std::max(0.0f, v.openProgress - dt * 0.5f);
+                    activeVaultProgress = v.openProgress;
+                }
             }
             break;
         } else {
             v.openProgress = std::max(0.0f, v.openProgress - dt * 0.3f);
+            if (openVaultIndex == i) {
+                openVaultIndex = -1;
+            }
         }
     }
 
@@ -373,10 +391,15 @@ void ExtractionState::Update(Player& player, const World& world, MagicSystem& ma
         if (extractProgress >= 1.0f) {
             extractProgress = 1.0f;
             save.bankGold += bagGold;
+            for (const auto& item : backpack.items) {
+                save.AddToStash(item.id, item.quantity);
+            }
             save.totalExtractions++;
             save.Save();
             phase = RunPhase::Extracted;
-            ShowMessage("Extracao concluida! Saque salvo no disco.", 5.0f);
+            openVaultIndex = -1;
+            inventoryOpen = false;
+            ShowMessage("Extracao concluida! Saque e itens salvos no bau.", 5.0f);
         }
     } else {
         extractProgress = std::max(0.0f, extractProgress - dt * 0.6f);

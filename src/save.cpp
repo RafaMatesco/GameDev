@@ -1,7 +1,6 @@
 #include "save.h"
 
 #include <cstdio>
-#include <cstring>
 
 int SaveData::GetUpgradeCost(int currentLevel) const {
     return 150 + currentLevel * 120;
@@ -19,15 +18,28 @@ float SaveData::GetDamageMultiplier() const {
     return 1.0f + damageLevel * 0.20f;
 }
 
+void SaveData::AddToStash(int itemId, int quantity) {
+    if (quantity <= 0) return;
+    for (auto& item : stashItems) {
+        if (item.id == itemId) {
+            item.quantity += quantity;
+            return;
+        }
+    }
+    stashItems.push_back(ItemInstance{ itemId, quantity });
+}
+
 bool SaveData::Load(const char* path) {
     std::FILE* f = std::fopen(path, "r");
     if (!f) {
         return false;
     }
 
+    stashItems.clear();
     char line[128];
     while (std::fgets(line, sizeof(line), f)) {
         int val = 0;
+        int id = 0, qty = 0;
         if (std::sscanf(line, "bankGold=%d", &val) == 1) bankGold = val;
         else if (std::sscanf(line, "totalRuns=%d", &val) == 1) totalRuns = val;
         else if (std::sscanf(line, "totalExtractions=%d", &val) == 1) totalExtractions = val;
@@ -35,6 +47,7 @@ bool SaveData::Load(const char* path) {
         else if (std::sscanf(line, "hpLevel=%d", &val) == 1) hpLevel = val;
         else if (std::sscanf(line, "manaLevel=%d", &val) == 1) manaLevel = val;
         else if (std::sscanf(line, "damageLevel=%d", &val) == 1) damageLevel = val;
+        else if (std::sscanf(line, "stash=%d:%d", &id, &qty) == 2) AddToStash(id, qty);
     }
 
     std::fclose(f);
@@ -54,6 +67,9 @@ bool SaveData::Save(const char* path) const {
     std::fprintf(f, "hpLevel=%d\n", hpLevel);
     std::fprintf(f, "manaLevel=%d\n", manaLevel);
     std::fprintf(f, "damageLevel=%d\n", damageLevel);
+    for (const auto& item : stashItems) {
+        std::fprintf(f, "stash=%d:%d\n", item.id, item.quantity);
+    }
 
     std::fclose(f);
     return true;
