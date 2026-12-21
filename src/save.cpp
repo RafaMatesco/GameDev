@@ -1,6 +1,8 @@
 #include "save.h"
 
+#include <algorithm>
 #include <cstdio>
+#include <filesystem>
 
 static void InitDefaultPouch(std::array<ItemInstance, 4>& pouch) {
     for (auto& slot : pouch) {
@@ -20,6 +22,8 @@ SaveData::SaveData() {
 
 SaveData::SaveData(const SaveData& other)
     : savePath(other.savePath),
+      playerName(other.playerName),
+      clanTag(other.clanTag),
       bankGold(other.bankGold),
       totalRuns(other.totalRuns),
       totalExtractions(other.totalExtractions),
@@ -37,6 +41,8 @@ SaveData::SaveData(const SaveData& other)
 SaveData& SaveData::operator=(const SaveData& other) {
     if (this != &other) {
         savePath = other.savePath;
+        playerName = other.playerName;
+        clanTag = other.clanTag;
         bankGold = other.bankGold;
         totalRuns = other.totalRuns;
         totalExtractions = other.totalExtractions;
@@ -142,7 +148,10 @@ bool SaveData::Load(const char* path) {
     while (std::fgets(line, sizeof(line), f)) {
         int val = 0;
         int id = 0, qty = 0, gx = -1, gy = -1, slot = 0;
-        if (std::sscanf(line, "bankGold=%d", &val) == 1) bankGold = val;
+        char strBuf[64]{};
+        if (std::sscanf(line, "playerName=%63[^\n\r]", strBuf) == 1) playerName = strBuf;
+        else if (std::sscanf(line, "clanTag=%63[^\n\r]", strBuf) == 1) clanTag = strBuf;
+        else if (std::sscanf(line, "bankGold=%d", &val) == 1) bankGold = val;
         else if (std::sscanf(line, "totalRuns=%d", &val) == 1) totalRuns = val;
         else if (std::sscanf(line, "totalExtractions=%d", &val) == 1) totalExtractions = val;
         else if (std::sscanf(line, "totalKills=%d", &val) == 1) totalKills = val;
@@ -172,11 +181,18 @@ bool SaveData::Load(const char* path) {
 
 bool SaveData::Save(const char* path) const {
     const char* target = (path && path[0] != '\0') ? path : savePath.c_str();
+    std::filesystem::path p(target);
+    if (p.has_parent_path()) {
+        std::error_code ec;
+        std::filesystem::create_directories(p.parent_path(), ec);
+    }
     std::FILE* f = std::fopen(target, "w");
     if (!f) {
         return false;
     }
 
+    std::fprintf(f, "playerName=%s\n", playerName.c_str());
+    std::fprintf(f, "clanTag=%s\n", clanTag.c_str());
     std::fprintf(f, "bankGold=%d\n", bankGold);
     std::fprintf(f, "totalRuns=%d\n", totalRuns);
     std::fprintf(f, "totalExtractions=%d\n", totalExtractions);
@@ -198,4 +214,48 @@ bool SaveData::Save(const char* path) const {
 
     std::fclose(f);
     return true;
+}
+
+std::vector<std::string> ListSaveSlots() {
+    std::vector<std::string> slots;
+    std::error_code ec;
+    if (!std::filesystem::exists("saves", ec)) {
+        std::filesystem::create_directories("saves", ec);
+    }
+    for (const auto& entry : std::filesystem::directory_iterator("saves", ec)) {
+        if (entry.is_regular_file() && entry.path().extension() == ".dat") {
+            slots.push_back(entry.path().string());
+        }
+    }
+    std::sort(slots.begin(), slots.end());
+    if (slots.empty()) {
+        SaveData def{};
+        def.savePath = "saves/mundo_1.dat";
+        if (std::filesystem::exists("save.dat", ec)) {
+            def.Load("save.dat");
+            def.savePath = "saves/mundo_1.dat";
+        }
+        def.Save();
+        slots.push_back(def.savePath);
+    }
+    return slots;
+}
+
+std::string CreateNextSaveSlot() {
+    auto slots = ListSaveSlots();
+    int nextIdx = 1;
+    std::error_code ec;
+    while (std::filesystem::exists("saves/mundo_" + std::to_string(nextIdx) + ".dat", ec)) {
+        nextIdx++;
+    }
+    SaveData fresh{};
+    fresh.savePath = "saves/mundo_" + std::to_string(nextIdx) + ".dat";
+    fresh.playerName = "Aprendiz " + std::to_string(nextIdx);
+    fresh.Save();
+    return fresh.savePath;
+}
+
+bool DeleteSaveSlot(const std::string& path) {
+    std::error_code ec;
+    return std::filesystem::remove(path, ec);
 }

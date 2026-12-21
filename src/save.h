@@ -6,7 +6,9 @@
 #include <vector>
 
 struct SaveData {
-    std::string savePath = "save.dat";
+    std::string savePath = "saves/mundo_1.dat";
+    std::string playerName = "Aprendiz";
+    std::string clanTag = "";
     int bankGold = 0;
     int totalRuns = 0;
     int totalExtractions = 0;
@@ -49,3 +51,7 @@ struct SaveData {
     bool Load(const char* path = nullptr);
     bool Save(const char* path = nullptr) const;
 };
+
+std::vector<std::string> ListSaveSlots();
+std::string CreateNextSaveSlot();
+bool DeleteSaveSlot(const std::string& path);

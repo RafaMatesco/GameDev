@@ -8,3 +8,4 @@ out/
 *.o
 CMakeUserPresets.json
 save.dat
+saves/
