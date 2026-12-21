@@ -33,6 +33,7 @@ add_executable(${PROJECT_NAME}
     src/player.cpp
     src/camera.cpp
     src/renderer.cpp
+    src/magic.cpp
 )
 
 target_include_directories(${PROJECT_NAME} PRIVATE

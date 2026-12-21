@@ -28,30 +28,50 @@ BoundingBox Player::GetBounds() const {
     };
 }
 
-void Player::Update(const World& world, float dt) {
+Vector3 Player::GetAimDirection() const {
+    return Vector3{
+        std::cos(pitch) * std::sin(yaw),
+        std::sin(pitch),
+        -std::cos(pitch) * std::cos(yaw)
+    };
+}
+
+void Player::AddImpulse(const Vector3& impulse, float duration) {
+    velocity = impulse;
+    impulseTimer = duration;
+}
+
+void Player::Update(const World& world, const std::vector<TempPlatform>& tempPlatforms, float dt) {
     constexpr float kMouseSensitivity = 0.0025f;
     Vector2 mouseDelta = GetMouseDelta();
     yaw += mouseDelta.x * kMouseSensitivity;
     pitch -= mouseDelta.y * kMouseSensitivity;
     pitch = std::clamp(pitch, -1.25f, 1.15f);
 
-    Vector3 forward = GetForwardXZ(yaw);
-    Vector3 right = GetRightXZ(yaw);
+    // Regeneração suave de mana
+    mana = std::min(maxMana, mana + kManaRegen * dt);
 
-    Vector3 moveDir{ 0.0f, 0.0f, 0.0f };
-    if (IsKeyDown(KEY_W)) moveDir = Vector3Add(moveDir, forward);
-    if (IsKeyDown(KEY_S)) moveDir = Vector3Subtract(moveDir, forward);
-    if (IsKeyDown(KEY_D)) moveDir = Vector3Add(moveDir, right);
-    if (IsKeyDown(KEY_A)) moveDir = Vector3Subtract(moveDir, right);
-
-    float speed = IsKeyDown(KEY_LEFT_SHIFT) ? kSprintSpeed : kWalkSpeed;
-    if (Vector3LengthSqr(moveDir) > 0.0f) {
-        moveDir = Vector3Normalize(moveDir);
-        velocity.x = moveDir.x * speed;
-        velocity.z = moveDir.z * speed;
+    if (impulseTimer > 0.0f) {
+        impulseTimer = std::max(0.0f, impulseTimer - dt);
     } else {
-        velocity.x = 0.0f;
-        velocity.z = 0.0f;
+        Vector3 forward = GetForwardXZ(yaw);
+        Vector3 right = GetRightXZ(yaw);
+
+        Vector3 moveDir{ 0.0f, 0.0f, 0.0f };
+        if (IsKeyDown(KEY_W)) moveDir = Vector3Add(moveDir, forward);
+        if (IsKeyDown(KEY_S)) moveDir = Vector3Subtract(moveDir, forward);
+        if (IsKeyDown(KEY_D)) moveDir = Vector3Add(moveDir, right);
+        if (IsKeyDown(KEY_A)) moveDir = Vector3Subtract(moveDir, right);
+
+        float speed = IsKeyDown(KEY_LEFT_SHIFT) ? kSprintSpeed : kWalkSpeed;
+        if (Vector3LengthSqr(moveDir) > 0.0f) {
+            moveDir = Vector3Normalize(moveDir);
+            velocity.x = moveDir.x * speed;
+            velocity.z = moveDir.z * speed;
+        } else {
+            velocity.x = 0.0f;
+            velocity.z = 0.0f;
+        }
     }
 
     if (grounded && IsKeyPressed(KEY_SPACE)) {
@@ -61,58 +81,42 @@ void Player::Update(const World& world, float dt) {
 
     velocity.y -= kGravity * dt;
 
-    // 1) Resolve eixo X
-    position.x += velocity.x * dt;
-    BoundingBox pb = GetBounds();
-    for (const auto& block : world.blocks) {
-        if (block.kind == BlockKind::Portal) continue;
-        BoundingBox bb = block.GetBounds();
-        if (OverlapsXZ(pb, bb) && OverlapsY(pb, bb)) {
-            if (velocity.x > 0.0f) {
-                position.x = bb.min.x - kRadius;
-            } else if (velocity.x < 0.0f) {
-                position.x = bb.max.x + kRadius;
-            }
-            velocity.x = 0.0f;
-            pb = GetBounds();
-        }
-    }
+    auto resolveAxis = [&](float& posAxis, float& velAxis, int axis) {
+        posAxis += velAxis * dt;
+        BoundingBox pb = GetBounds();
 
-    // 2) Resolve eixo Z
-    position.z += velocity.z * dt;
-    pb = GetBounds();
-    for (const auto& block : world.blocks) {
-        if (block.kind == BlockKind::Portal) continue;
-        BoundingBox bb = block.GetBounds();
-        if (OverlapsXZ(pb, bb) && OverlapsY(pb, bb)) {
-            if (velocity.z > 0.0f) {
-                position.z = bb.min.z - kRadius;
-            } else if (velocity.z < 0.0f) {
-                position.z = bb.max.z + kRadius;
+        auto testBox = [&](const BoundingBox& bb) {
+            if (OverlapsXZ(pb, bb) && OverlapsY(pb, bb)) {
+                if (axis == 0) {
+                    posAxis = (velAxis > 0.0f) ? (bb.min.x - kRadius) : (bb.max.x + kRadius);
+                } else if (axis == 2) {
+                    posAxis = (velAxis > 0.0f) ? (bb.min.z - kRadius) : (bb.max.z + kRadius);
+                } else {
+                    if (velAxis <= 0.0f) {
+                        posAxis = bb.max.y;
+                        grounded = true;
+                    } else {
+                        posAxis = bb.min.y - kHeight;
+                    }
+                }
+                velAxis = 0.0f;
+                pb = GetBounds();
             }
-            velocity.z = 0.0f;
-            pb = GetBounds();
-        }
-    }
+        };
 
-    // 3) Resolve eixo Y (chão, topo de plataformas e teto)
+        for (const auto& block : world.blocks) {
+            if (block.kind == BlockKind::Portal) continue;
+            testBox(block.GetBounds());
+        }
+        for (const auto& plat : tempPlatforms) {
+            testBox(plat.GetBounds());
+        }
+    };
+
+    resolveAxis(position.x, velocity.x, 0);
+    resolveAxis(position.z, velocity.z, 2);
     grounded = false;
-    position.y += velocity.y * dt;
-    pb = GetBounds();
-    for (const auto& block : world.blocks) {
-        if (block.kind == BlockKind::Portal) continue;
-        BoundingBox bb = block.GetBounds();
-        if (OverlapsXZ(pb, bb) && OverlapsY(pb, bb)) {
-            if (velocity.y <= 0.0f) {
-                position.y = bb.max.y;
-                grounded = true;
-            } else {
-                position.y = bb.min.y - kHeight;
-            }
-            velocity.y = 0.0f;
-            pb = GetBounds();
-        }
-    }
+    resolveAxis(position.y, velocity.y, 1);
 
     // Limite horizontal da ilha flutuante
     const float limit = world.arenaHalfExtent - kRadius;

@@ -91,7 +91,7 @@ void Renderer::Shutdown() {
     }
 }
 
-void Renderer::DrawScene(const World& world, const Player& player, const Camera3D& camera, bool drawPlayerModel) {
+void Renderer::DrawScene(const World& world, const Player& player, const MagicSystem& magic, const Camera3D& camera, bool drawPlayerModel) {
     if (shaderReady_) {
         float viewValues[3] = { camera.position.x, camera.position.y, camera.position.z };
         SetShaderValue(toonShader_, viewPosLoc_, viewValues, SHADER_UNIFORM_VEC3);
@@ -107,6 +107,9 @@ void Renderer::DrawScene(const World& world, const Player& player, const Camera3
     }
 
     if (drawPlayerModel) {
+        Color robeColor = (player.activeClass == ClassType::FireMage)
+            ? Color{ 218, 92, 54, 255 }
+            : Color{ 122, 74, 206, 255 };
         Vector3 bodyCenter = Vector3Add(player.position, Vector3{ 0.0f, 0.85f, 0.0f });
         DrawCapsule(
             Vector3Add(player.position, Vector3{ 0.0f, 0.35f, 0.0f }),
@@ -114,13 +117,45 @@ void Renderer::DrawScene(const World& world, const Player& player, const Camera3
             Player::kRadius,
             10,
             6,
-            Color{ 70, 118, 210, 255 }
+            robeColor
         );
         DrawSphere(Vector3Add(bodyCenter, Vector3{ 0.0f, 0.72f, 0.0f }), 0.28f, Color{ 245, 220, 195, 255 });
     }
 
     if (shaderReady_) {
         EndShaderMode();
+    }
+
+    // Pontes de luz temporárias (translúcidas)
+    for (const auto& plat : magic.tempPlatforms) {
+        float alpha = (plat.lifetime < 1.5f) ? (plat.lifetime / 1.5f) : 1.0f;
+        Color c = plat.color;
+        c.a = static_cast<unsigned char>(210.0f * alpha);
+        DrawCubeV(plat.center, plat.size, c);
+        DrawCubeWiresV(plat.center, plat.size, Color{ 255, 248, 200, static_cast<unsigned char>(240.0f * alpha) });
+    }
+
+    // Projéteis mágicos
+    for (const auto& proj : magic.projectiles) {
+        DrawSphere(proj.position, proj.radius, proj.color);
+        Color core{ 255, 255, 255, 200 };
+        DrawSphere(proj.position, proj.radius * 0.5f, core);
+    }
+
+    // Ondas de choque gravitacionais
+    for (const auto& wave : magic.shockwaves) {
+        float alpha = wave.lifetime / wave.maxLifetime;
+        Color c = wave.color;
+        c.a = static_cast<unsigned char>(220.0f * alpha);
+        DrawCylinderWires(wave.center, wave.radius, wave.radius, 0.12f, 28, c);
+    }
+
+    // Partículas leves
+    for (const auto& pt : magic.particles) {
+        float t = pt.lifetime / pt.maxLifetime;
+        Color c = pt.color;
+        c.a = static_cast<unsigned char>(240.0f * t);
+        DrawSphere(pt.position, pt.radius * t, c);
     }
 
     // Grade sutil no chão para referência espacial (fora do shader)
