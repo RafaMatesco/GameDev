@@ -39,6 +39,7 @@ add_executable(${PROJECT_NAME}
     src/inventory.cpp
     src/net.cpp
     src/audio.cpp
+    src/ui.cpp
 )
 
 target_include_directories(${PROJECT_NAME} PRIVATE

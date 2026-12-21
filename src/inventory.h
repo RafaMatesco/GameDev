@@ -46,5 +46,7 @@ struct Inventory {
 
     bool AddItem(int id, int quantity = 1);
     bool RemoveAt(int index);
+    bool ConsumeItem(int id);
+    int CountItem(int id) const;
     void Clear();
 };

@@ -122,6 +122,27 @@ bool Inventory::RemoveAt(int index) {
     return true;
 }
 
+bool Inventory::ConsumeItem(int id) {
+    for (int i = 0; i < static_cast<int>(items.size()); ++i) {
+        if (items[i].id == id && items[i].quantity > 0) {
+            items[i].quantity--;
+            if (items[i].quantity <= 0) {
+                items.erase(items.begin() + i);
+            }
+            return true;
+        }
+    }
+    return false;
+}
+
+int Inventory::CountItem(int id) const {
+    int total = 0;
+    for (const auto& item : items) {
+        if (item.id == id) total += item.quantity;
+    }
+    return total;
+}
+
 void Inventory::Clear() {
     items.clear();
 }

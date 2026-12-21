@@ -14,13 +14,15 @@ struct SaveData {
     int manaLevel = 0;   // +20 Mana máx por nível
     int damageLevel = 0; // +20% dano por nível
 
-    // Baú permanente (itens extraídos)
+    // Baú permanente (itens extraídos) e runa equipada
     std::vector<ItemInstance> stashItems;
+    int equippedRuneId = -1;
 
     int GetUpgradeCost(int currentLevel) const;
     float GetMaxHp() const;
     float GetMaxMana() const;
     float GetDamageMultiplier() const;
+    float GetSpeedMultiplier() const;
     void AddToStash(int itemId, int quantity = 1);
     bool SellFromStash(int index);
 

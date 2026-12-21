@@ -1,0 +1,203 @@
+#include "ui.h"
+#include "raymath.h"
+
+#include <cmath>
+
+void UIManager::Init() {
+    const char* candidatePaths[] = {
+        // Windows
+        "C:\\Windows\\Fonts\\segoeui.ttf",
+        "C:\\Windows\\Fonts\\arial.ttf",
+        "C:\\Windows\\Fonts\\calibri.ttf",
+        // Linux
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+        "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
+    };
+
+    for (const char* path : candidatePaths) {
+        if (FileExists(path)) {
+            font_ = LoadFontEx(path, 32, nullptr, 250);
+            if (font_.texture.id > 0) {
+                SetTextureFilter(font_.texture, TEXTURE_FILTER_BILINEAR);
+                customFontLoaded_ = true;
+                break;
+            }
+        }
+    }
+
+    if (!customFontLoaded_) {
+        font_ = GetFontDefault();
+    }
+}
+
+void UIManager::Shutdown() {
+    if (customFontLoaded_) {
+        UnloadFont(font_);
+        customFontLoaded_ = false;
+    }
+}
+
+void UIManager::DrawTextSmooth(const char* text, float x, float y, float size, Color color) const {
+    float spacing = size * 0.04f;
+    DrawTextEx(font_, text, Vector2{ x, y }, size, spacing, color);
+}
+
+float UIManager::MeasureTextSmooth(const char* text, float size) const {
+    float spacing = size * 0.04f;
+    return MeasureTextEx(font_, text, size, spacing).x;
+}
+
+void UIManager::DrawPanel(Rectangle rect, Color bg, Color border, float roundness) const {
+    DrawRectangleRounded(rect, roundness, 8, bg);
+    DrawRectangleRoundedLinesEx(rect, roundness, 8, 1.4f, border);
+}
+
+void UIManager::DrawSmoothBar(float x, float y, float width, float height, float value, float maxValue, Color fillColor, const char* label) const {
+    float ratio = (maxValue > 0.0f) ? (value / maxValue) : 0.0f;
+    if (ratio < 0.0f) ratio = 0.0f;
+    if (ratio > 1.0f) ratio = 1.0f;
+
+    Rectangle bg{ x, y, width, height };
+    DrawRectangleRounded(bg, 0.45f, 8, Color{ 18, 22, 32, 205 });
+    if (ratio > 0.01f) {
+        Rectangle fill{ x + 2.0f, y + 2.0f, (width - 4.0f) * ratio, height - 4.0f };
+        DrawRectangleRounded(fill, 0.45f, 8, fillColor);
+    }
+    DrawRectangleRoundedLinesEx(bg, 0.45f, 8, 1.2f, Color{ 255, 255, 255, 110 });
+
+    const char* txt = TextFormat("%s  %.0f / %.0f", label, value, maxValue);
+    DrawTextSmooth(txt, x + 10.0f, y + (height - 14.0f) * 0.5f, 14.0f, WHITE);
+}
+
+void UIManager::DrawProgressBar(float x, float y, float width, float height, float ratio, Color fillColor, const char* label) const {
+    if (ratio < 0.0f) ratio = 0.0f;
+    if (ratio > 1.0f) ratio = 1.0f;
+
+    float tw = MeasureTextSmooth(label, 16.0f);
+    DrawTextSmooth(label, x + (width - tw) * 0.5f, y - 24.0f, 16.0f, WHITE);
+
+    Rectangle bg{ x, y, width, height };
+    DrawRectangleRounded(bg, 0.45f, 8, Color{ 18, 24, 34, 215 });
+    if (ratio > 0.01f) {
+        Rectangle fill{ x + 2.0f, y + 2.0f, (width - 4.0f) * ratio, height - 4.0f };
+        DrawRectangleRounded(fill, 0.45f, 8, fillColor);
+    }
+    DrawRectangleRoundedLinesEx(bg, 0.45f, 8, 1.2f, Color{ 255, 255, 255, 150 });
+}
+
+void UIManager::DrawKeyPill(float x, float y, const char* key, const char* label) const {
+    float kw = MeasureTextSmooth(key, 12.0f) + 12.0f;
+    float lw = MeasureTextSmooth(label, 13.0f);
+    float totalW = kw + lw + 12.0f;
+
+    DrawRectangleRounded(Rectangle{ x, y, totalW, 24.0f }, 0.35f, 6, Color{ 18, 24, 34, 185 });
+    DrawRectangleRounded(Rectangle{ x + 3.0f, y + 3.0f, kw, 18.0f }, 0.3f, 6, Color{ 52, 68, 92, 235 });
+    DrawTextSmooth(key, x + 9.0f, y + 6.0f, 12.0f, GOLD);
+    DrawTextSmooth(label, x + kw + 7.0f, y + 5.5f, 13.0f, Color{ 225, 232, 242, 255 });
+}
+
+void UIManager::DrawAbilityCard(float x, float y, float width, float height, const char* key, const char* name, float cd, float maxCd) const {
+    const bool ready = (cd <= 0.0f);
+    Color bg = ready ? Color{ 22, 30, 44, 220 } : Color{ 38, 26, 30, 215 };
+    Color border = ready ? Color{ 100, 200, 255, 210 } : Color{ 165, 100, 105, 175 };
+
+    Rectangle rect{ x, y, width, height };
+    DrawPanel(rect, bg, border, 0.22f);
+
+    if (!ready && maxCd > 0.0f) {
+        float ratio = cd / maxCd;
+        if (ratio > 1.0f) ratio = 1.0f;
+        DrawRectangleRounded(Rectangle{ x + 2.0f, y + height - 6.0f, (width - 4.0f) * ratio, 4.0f }, 0.5f, 4, Color{ 255, 130, 95, 220 });
+    }
+
+    DrawTextSmooth(key, x + 10.0f, y + 7.0f, 15.0f, ready ? GOLD : Color{ 195, 195, 200, 255 });
+    DrawTextSmooth(name, x + 10.0f, y + 27.0f, 12.0f, Color{ 230, 236, 244, 255 });
+
+    if (!ready) {
+        const char* cdTxt = TextFormat("%.1fs", cd);
+        float cw = MeasureTextSmooth(cdTxt, 13.0f);
+        DrawTextSmooth(cdTxt, x + width - cw - 10.0f, y + 8.0f, 13.0f, Color{ 255, 175, 135, 255 });
+    }
+}
+
+void UIManager::DrawMapWidget(Rectangle rect, const World& world, const Player& player, const ExtractionState& game,
+                              const std::unordered_map<uint32_t, RemotePlayer>* remotePlayers, bool isHub, bool expanded) const {
+    Color bg = expanded ? Color{ 14, 20, 30, 215 } : Color{ 16, 22, 34, 190 };
+    Color border = expanded ? Color{ 110, 205, 255, 230 } : Color{ 255, 255, 255, 130 };
+    DrawPanel(rect, bg, border, expanded ? 0.06f : 0.14f);
+
+    if (expanded) {
+        const char* title = isHub ? "MAPA DO ESCONDERIJO  [M] fechar" : "MAPA DAS ILHAS  [M] fechar";
+        DrawTextSmooth(title, rect.x + 16.0f, rect.y + 12.0f, 16.0f, Color{ 225, 238, 252, 255 });
+    }
+
+    const float pad = expanded ? 36.0f : 8.0f;
+    const float cx = rect.x + rect.width * 0.5f;
+    const float cy = rect.y + (expanded ? (rect.height * 0.5f + 12.0f) : (rect.height * 0.5f));
+    const float scale = expanded ? 5.2f : 2.35f; // pixels por metro no mundo
+
+    BeginScissorMode(static_cast<int>(rect.x + 4), static_cast<int>(rect.y + 4),
+                     static_cast<int>(rect.width - 8), static_cast<int>(rect.height - 8));
+
+    auto toMap = [&](const Vector3& wp) -> Vector2 {
+        return Vector2{
+            cx + (wp.x - player.position.x) * scale,
+            cy + (wp.z - player.position.z) * scale
+        };
+    };
+
+    // Blocos / Ilhas
+    for (const auto& b : world.blocks) {
+        Vector2 p = toMap(b.center);
+        float w = b.size.x * scale;
+        float h = b.size.z * scale;
+        Color c = Color{ 95, 118, 142, 180 };
+        if (b.kind == BlockKind::Floor) c = Color{ 165, 188, 200, 140 };
+        else if (b.kind == BlockKind::Platform) c = Color{ 120, 175, 145, 165 };
+        else if (b.kind == BlockKind::Portal) c = Color{ 70, 218, 245, 230 };
+        else if (b.kind == BlockKind::Vault) c = Color{ 235, 182, 65, 210 };
+        DrawRectangleRec(Rectangle{ p.x - w * 0.5f, p.y - h * 0.5f, w, h }, c);
+    }
+
+    if (!isHub) {
+        // Cofres
+        for (const auto& v : game.vaults) {
+            Vector2 p = toMap(v.position);
+            Color vc = v.opened ? Color{ 120, 125, 132, 210 } : (v.isMain ? GOLD : Color{ 245, 195, 78, 255 });
+            DrawCircleV(p, expanded ? (v.isMain ? 7.0f : 5.0f) : (v.isMain ? 4.5f : 3.2f), vc);
+        }
+        // Inimigos
+        for (const auto& e : game.enemies) {
+            if (!e.alive) continue;
+            Vector2 p = toMap(e.position);
+            Color ec = (e.kind == EnemyKind::Brute) ? Color{ 195, 85, 225, 255 }
+                     : (e.kind == EnemyKind::Scout) ? Color{ 255, 165, 55, 255 }
+                     : Color{ 240, 72, 78, 255 };
+            DrawCircleV(p, expanded ? 4.5f : 2.8f, ec);
+        }
+    }
+
+    // Jogadores remotos
+    if (remotePlayers) {
+        for (const auto& [id, rp] : *remotePlayers) {
+            if (rp.isHub != isHub) continue;
+            Vector2 p = toMap(rp.position);
+            DrawCircleV(p, expanded ? 5.5f : 3.5f, Color{ 95, 245, 190, 255 });
+        }
+    }
+
+    // Jogador local sempre no centro com seta direcional
+    Vector2 fwd{ std::sin(player.yaw), -std::cos(player.yaw) };
+    Vector2 side{ -fwd.y, fwd.x };
+    float sz = expanded ? 9.0f : 6.5f;
+    Vector2 tip{ cx + fwd.x * sz, cy + fwd.y * sz };
+    Vector2 left{ cx - fwd.x * (sz * 0.65f) + side.x * (sz * 0.55f), cy - fwd.y * (sz * 0.65f) + side.y * (sz * 0.55f) };
+    Vector2 right{ cx - fwd.x * (sz * 0.65f) - side.x * (sz * 0.55f), cy - fwd.y * (sz * 0.65f) - side.y * (sz * 0.55f) };
+    DrawTriangle(tip, left, right, WHITE);
+    DrawTriangleLines(tip, left, right, DARKBLUE);
+
+    EndScissorMode();
+
+    (void)pad;
+}

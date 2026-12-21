@@ -15,7 +15,13 @@ float SaveData::GetMaxMana() const {
 }
 
 float SaveData::GetDamageMultiplier() const {
-    return 1.0f + damageLevel * 0.20f;
+    float mult = 1.0f + damageLevel * 0.20f;
+    if (equippedRuneId == 10) mult += 0.15f; // Runa de Fogo
+    return mult;
+}
+
+float SaveData::GetSpeedMultiplier() const {
+    return (equippedRuneId == 11) ? 1.15f : 1.0f; // Runa Gravitacional
 }
 
 void SaveData::AddToStash(int itemId, int quantity) {
@@ -60,6 +66,7 @@ bool SaveData::Load(const char* path) {
         else if (std::sscanf(line, "hpLevel=%d", &val) == 1) hpLevel = val;
         else if (std::sscanf(line, "manaLevel=%d", &val) == 1) manaLevel = val;
         else if (std::sscanf(line, "damageLevel=%d", &val) == 1) damageLevel = val;
+        else if (std::sscanf(line, "equippedRuneId=%d", &val) == 1) equippedRuneId = val;
         else if (std::sscanf(line, "stash=%d:%d", &id, &qty) == 2) AddToStash(id, qty);
     }
 
@@ -80,6 +87,7 @@ bool SaveData::Save(const char* path) const {
     std::fprintf(f, "hpLevel=%d\n", hpLevel);
     std::fprintf(f, "manaLevel=%d\n", manaLevel);
     std::fprintf(f, "damageLevel=%d\n", damageLevel);
+    std::fprintf(f, "equippedRuneId=%d\n", equippedRuneId);
     for (const auto& item : stashItems) {
         std::fprintf(f, "stash=%d:%d\n", item.id, item.quantity);
     }
