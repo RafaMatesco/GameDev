@@ -64,6 +64,15 @@ void UIManager::DrawPanel(Rectangle rect, Color bg, Color border, float roundnes
 bool UIManager::DrawButton(Rectangle rect, const char* label, float fontSize, Color bg, Color border, Color textColor) const {
     Vector2 mouse = GetMousePosition();
     bool hovered = CheckCollisionPointRec(mouse, rect);
+    if (hovered) {
+        if (lastHoveredBtn_ != label) {
+            lastHoveredBtn_ = label;
+            if (sound_) sound_->PlayUIHover();
+        }
+    } else if (lastHoveredBtn_ == label) {
+        lastHoveredBtn_ = nullptr;
+    }
+
     Color fill = hovered
         ? Color{ static_cast<unsigned char>(bg.r < 225 ? bg.r + 24 : 255),
                  static_cast<unsigned char>(bg.g < 225 ? bg.g + 24 : 255),
@@ -75,7 +84,46 @@ bool UIManager::DrawButton(Rectangle rect, const char* label, float fontSize, Co
 
     float tw = MeasureTextSmooth(label, fontSize);
     DrawTextSmooth(label, rect.x + (rect.width - tw) * 0.5f, rect.y + (rect.height - fontSize) * 0.5f, fontSize, textColor);
-    return hovered && IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
+    if (hovered && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+        if (sound_) sound_->PlayUIClick();
+        return true;
+    }
+    return false;
+}
+
+void UIManager::DrawItemIcon(Rectangle rect, int itemId) const {
+    const ItemDef& def = GetItemDef(itemId);
+    Color rc = GetRarityColor(def.rarity);
+    float cx = rect.x + rect.width * 0.5f;
+    float cy = rect.y + rect.height * 0.48f;
+    float r = ((rect.width < rect.height) ? rect.width : rect.height) * 0.26f;
+
+    switch (def.category) {
+        case ItemCategory::Material:
+            DrawPoly(Vector2{ cx, cy }, 6, r, 30.0f, Color{ rc.r, rc.g, rc.b, 220 });
+            DrawPolyLines(Vector2{ cx, cy }, 6, r, 30.0f, WHITE);
+            break;
+        case ItemCategory::Relic:
+            DrawPoly(Vector2{ cx, cy }, 4, r * 1.05f, 0.0f, Color{ rc.r, rc.g, rc.b, 235 });
+            DrawCircleV(Vector2{ cx, cy }, r * 0.35f, Color{ 255, 250, 220, 220 });
+            break;
+        case ItemCategory::Consumable: {
+            Color liquid = (itemId == 8) ? Color{ 235, 72, 78, 240 } : Color{ 68, 155, 245, 240 };
+            DrawRectangleRounded(Rectangle{ cx - r * 0.3f, cy - r * 1.05f, r * 0.6f, r * 0.5f }, 0.3f, 4, Color{ 225, 232, 240, 240 });
+            DrawCircleV(Vector2{ cx, cy + r * 0.15f }, r * 0.78f, liquid);
+            DrawCircleLinesV(Vector2{ cx, cy + r * 0.15f }, r * 0.78f, WHITE);
+            break;
+        }
+        case ItemCategory::Rune:
+            DrawCircleLinesV(Vector2{ cx, cy }, r * 0.92f, rc);
+            DrawPoly(Vector2{ cx, cy }, 3, r * 0.62f, -90.0f, Color{ rc.r, rc.g, rc.b, 235 });
+            break;
+        case ItemCategory::Grimoire:
+            DrawRectangleRounded(Rectangle{ cx - r * 0.85f, cy - r * 0.95f, r * 1.7f, r * 1.9f }, 0.16f, 4, Color{ rc.r, rc.g, rc.b, 235 });
+            DrawRectangle(static_cast<int>(cx - r * 0.85f), static_cast<int>(cy - r * 0.95f), static_cast<int>(r * 0.35f), static_cast<int>(r * 1.9f), Color{ 40, 32, 52, 240 });
+            DrawCircleV(Vector2{ cx + r * 0.15f, cy }, r * 0.35f, GOLD);
+            break;
+    }
 }
 
 void UIManager::DrawSmoothBar(float x, float y, float width, float height, float value, float maxValue, Color fillColor, const char* label) const {

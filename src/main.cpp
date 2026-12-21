@@ -4,6 +4,7 @@
 #include "camera.h"
 #include "game.h"
 #include "inventory.h"
+#include "inventory_ui.h"
 #include "magic.h"
 #include "net.h"
 #include "player.h"
@@ -103,6 +104,8 @@ int main() {
     audio.Init();
     UIManager ui;
     ui.Init();
+    ui.SetSoundSystem(&audio);
+    DragState drag{};
 
     float masterVolume = 0.8f;
     SetMasterVolume(masterVolume);
@@ -445,50 +448,15 @@ int main() {
             ui.DrawTextSmooth(hubPrompt, pr.x + 18.0f * s, pr.y + 9.0f * s, 18.0f * s, GOLD);
         }
 
-        // Overlay: Baú Permanente (tudo clicável)
+        // Overlay: Baú Permanente (estilo Rob Run com drag & drop + Equipment/Pouch)
         if (isHub && hubStation == HubStation::Stash && pausePage == PausePage::None) {
-            const float pw = 660.0f * s;
-            const float ph = 460.0f * s;
-            const float px = sw * 0.5f - pw * 0.5f;
-            const float py = sh * 0.5f - ph * 0.5f;
-            ui.DrawPanel(Rectangle{ px, py, pw, ph }, Color{ 18, 24, 36, 244 }, GOLD, 0.05f);
-            ui.DrawTextSmooth(TextFormat("BAU PERMANENTE  —  Banco: %d ouro", game.save.bankGold), px + 20.0f * s, py + 16.0f * s, 20.0f * s, GOLD);
-            ui.DrawTextSmooth("Clique em Runa para EQUIPAR, ou em outros itens para VENDER (1 un.)", px + 20.0f * s, py + 44.0f * s, 13.0f * s, LIGHTGRAY);
-
-            if (ui.DrawButton(Rectangle{ px + pw - 96.0f * s, py + 14.0f * s, 78.0f * s, 30.0f * s }, "Fechar", 13.0f * s, Color{ 58, 36, 42, 235 }, Color{ 220, 100, 110, 220 })) {
+            bool closeStash = false;
+            DrawHubStashUI(ui, audio, drag, game.save, closeStash, s);
+            if (closeStash) {
                 hubStation = HubStation::None;
+                drag.Clear();
+                audio.PlayUIClose();
             }
-
-            if (game.save.stashItems.empty()) {
-                ui.DrawTextSmooth("(nenhum item extraido ainda)", px + 20.0f * s, py + 92.0f * s, 16.0f * s, GRAY);
-            } else {
-                const float slotW = 148.0f * s, slotH = 66.0f * s, gap = 10.0f * s;
-                for (int i = 0; i < static_cast<int>(game.save.stashItems.size()); ++i) {
-                    int col = i % 4, row = i / 4;
-                    if (row >= 4) break;
-                    Rectangle slot{ px + 20.0f * s + col * (slotW + gap), py + 76.0f * s + row * (slotH + gap), slotW, slotH };
-                    const ItemDef& def = GetItemDef(game.save.stashItems[i].id);
-                    const char* hint = (def.category == ItemCategory::Rune)
-                        ? ((game.save.equippedRuneId == def.id) ? "EQUIPADA" : "EQUIPAR")
-                        : "VENDER";
-                    if (DrawGridItemSlot(ui, slot, game.save.stashItems[i], hint, s)) {
-                        if (def.category == ItemCategory::Rune) {
-                            game.save.equippedRuneId = (game.save.equippedRuneId == def.id) ? -1 : def.id;
-                            game.save.Save();
-                        } else if (game.save.SellFromStash(i)) {
-                            audio.PlayPickup();
-                            game.save.Save();
-                        }
-                        break;
-                    }
-                }
-            }
-
-            ui.DrawTextSmooth(
-                TextFormat("Runa equipada: %s",
-                           game.save.equippedRuneId >= 0 ? GetItemDef(game.save.equippedRuneId).name : "nenhuma"),
-                px + 20.0f * s, py + ph - 32.0f * s, 14.0f * s, SKYBLUE
-            );
         }
 
         // Overlay: Forja / Upgrades (tudo clicável + atalhos de teclado)
@@ -648,65 +616,21 @@ int main() {
                 }
             }
 
-            // UI em Grade: Cofre + Mochila (com botão Fechar clicável)
+            // UI em Grade Espacial estilo Rob Run: Cofre <-> Mochila + Equipamento/Pouch
             if ((game.openVaultIndex != -1 || game.inventoryOpen) && pausePage == PausePage::None) {
-                const bool hasVault = (game.openVaultIndex >= 0 && game.openVaultIndex < static_cast<int>(game.vaults.size()));
-                const float panelW = 350.0f * s;
-                const float panelH = 390.0f * s;
-                const float gap = 20.0f * s;
-                const float totalW = hasVault ? (panelW * 2.0f + gap) : panelW;
-                const float startX = sw * 0.5f - totalW * 0.5f;
-                const float startY = sh * 0.5f - panelH * 0.5f;
-
-                if (hasVault) {
-                    Vault& v = game.vaults[game.openVaultIndex];
-                    ui.DrawPanel(Rectangle{ startX, startY, panelW, panelH }, Color{ 18, 24, 36, 240 }, GOLD, 0.05f);
-                    ui.DrawTextSmooth(v.isMain ? "COFRE PRINCIPAL" : "COFRE", startX + 16.0f * s, startY + 14.0f * s, 18.0f * s, GOLD);
-                    ui.DrawTextSmooth("Clique no item para pegar", startX + 16.0f * s, startY + 38.0f * s, 12.0f * s, LIGHTGRAY);
-
-                    if (v.loot.empty()) {
-                        ui.DrawTextSmooth("(vazio)", startX + 16.0f * s, startY + 76.0f * s, 16.0f * s, GRAY);
-                    } else {
-                        const float slotW = 154.0f * s, slotH = 64.0f * s, sg = 10.0f * s;
-                        for (int i = 0; i < static_cast<int>(v.loot.size()); ++i) {
-                            int col = i % 2, row = i / 2;
-                            Rectangle slot{ startX + 16.0f * s + col * (slotW + sg), startY + 64.0f * s + row * (slotH + sg), slotW, slotH };
-                            if (DrawGridItemSlot(ui, slot, v.loot[i], "PEGAR", s)) {
-                                if (game.backpack.AddItem(v.loot[i].id, v.loot[i].quantity)) {
-                                    audio.PlayPickup();
-                                    v.loot.erase(v.loot.begin() + i);
-                                    break;
-                                } else {
-                                    game.ShowMessage("Mochila cheia!", 1.8f);
-                                }
-                            }
-                        }
-                    }
+                Inventory* vaultPtr = nullptr;
+                const char* vaultTitle = "COFRE";
+                if (game.openVaultIndex >= 0 && game.openVaultIndex < static_cast<int>(game.vaults.size())) {
+                    vaultPtr = &game.vaults[game.openVaultIndex].grid;
+                    vaultTitle = game.vaults[game.openVaultIndex].isMain ? "COFRE PRINCIPAL" : "COFRE";
                 }
-
-                const float bx = hasVault ? (startX + panelW + gap) : startX;
-                ui.DrawPanel(Rectangle{ bx, startY, panelW, panelH }, Color{ 18, 24, 36, 240 }, SKYBLUE, 0.05f);
-                ui.DrawTextSmooth(TextFormat("MOCHILA (%d/%d)", static_cast<int>(game.backpack.items.size()), game.backpack.maxSlots),
-                                  bx + 16.0f * s, startY + 14.0f * s, 18.0f * s, SKYBLUE);
-                ui.DrawTextSmooth("Clique para largar", bx + 16.0f * s, startY + 38.0f * s, 12.0f * s, LIGHTGRAY);
-                if (ui.DrawButton(Rectangle{ bx + panelW - 88.0f * s, startY + 12.0f * s, 72.0f * s, 28.0f * s }, "Fechar", 12.0f * s, Color{ 58, 36, 42, 235 }, Color{ 220, 100, 110, 220 })) {
+                bool closeInv = false;
+                DrawRunInventoryUI(ui, audio, drag, vaultPtr, vaultTitle, game.backpack, game.save, closeInv, s);
+                if (closeInv) {
                     game.openVaultIndex = -1;
                     game.inventoryOpen = false;
-                }
-
-                if (game.backpack.items.empty()) {
-                    ui.DrawTextSmooth("(mochila vazia)", bx + 16.0f * s, startY + 76.0f * s, 16.0f * s, GRAY);
-                } else {
-                    const float slotW = 154.0f * s, slotH = 64.0f * s, sg = 10.0f * s;
-                    for (int i = 0; i < static_cast<int>(game.backpack.items.size()); ++i) {
-                        int col = i % 2, row = i / 2;
-                        if (row >= 4) break;
-                        Rectangle slot{ bx + 16.0f * s + col * (slotW + sg), startY + 64.0f * s + row * (slotH + sg), slotW, slotH };
-                        if (DrawGridItemSlot(ui, slot, game.backpack.items[i], "LARGAR", s)) {
-                            game.backpack.RemoveAt(i);
-                            break;
-                        }
-                    }
+                    drag.Clear();
+                    audio.PlayUIClose();
                 }
             }
 

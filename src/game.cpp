@@ -174,17 +174,34 @@ void ExtractionState::ResetRun(bool goToPlaying, ContractId contract) {
     openVaultIndex = -1;
     inventoryOpen = false;
     backpack.Clear();
+    backpack.cols = 6;
+    backpack.rows = 6;
     backpack.maxSlots = save.GetBackpackMaxSlots();
     statusMessage = "";
     statusTimer = 0.0f;
 
+    auto makeVault = [](Vector3 pos, int gold, float dur, bool isMain, bool isOuter) {
+        Vault v{};
+        v.position = pos;
+        v.rewardGold = gold;
+        v.openDuration = dur;
+        v.isMain = isMain;
+        v.isOuterIsland = isOuter;
+        v.grid.cols = 6;
+        v.grid.rows = 6;
+        v.grid.maxSlots = 36;
+        v.grid.items = RollVaultLoot(isMain, isOuter);
+        v.grid.EnsureSpatialLayout();
+        return v;
+    };
+
     if (contract == ContractId::WindRuins) {
         portalCenter = Vector3{ 0.0f, 0.1f, 14.0f };
-        vaults.push_back({ { 0.0f, 0.9f, -3.5f }, 300, 0.0f, 2.0f, false, true, false, RollVaultLoot(true, false) });
-        vaults.push_back({ { -13.5f, 4.1f, -5.5f }, 150, 0.0f, 1.4f, false, false, false, RollVaultLoot(false, false) });
-        vaults.push_back({ {  13.5f, 3.3f, -3.5f }, 150, 0.0f, 1.4f, false, false, false, RollVaultLoot(false, false) });
-        vaults.push_back({ { -36.5f, 2.1f,  0.0f }, 220, 0.0f, 1.7f, false, false, true, RollVaultLoot(false, true) });
-        vaults.push_back({ {  38.0f, 2.4f, -1.0f }, 220, 0.0f, 1.7f, false, false, true, RollVaultLoot(false, true) });
+        vaults.push_back(makeVault({ 0.0f, 0.9f, -3.5f }, 300, 2.0f, true, false));
+        vaults.push_back(makeVault({ -13.5f, 4.1f, -5.5f }, 150, 1.4f, false, false));
+        vaults.push_back(makeVault({  13.5f, 3.3f, -3.5f }, 150, 1.4f, false, false));
+        vaults.push_back(makeVault({ -36.5f, 2.1f,  0.0f }, 220, 1.7f, false, true));
+        vaults.push_back(makeVault({  38.0f, 2.4f, -1.0f }, 220, 1.7f, false, true));
 
         SpawnEnemy(EnemyKind::Sentry, { -4.5f, 0.0f, -9.5f }, {  4.5f, 0.0f, -9.5f });
         SpawnEnemy(EnemyKind::Scout,  { -8.5f, 0.0f,  5.5f }, { -8.5f, 0.0f, -3.5f });
@@ -195,19 +212,19 @@ void ExtractionState::ResetRun(bool goToPlaying, ContractId contract) {
         SpawnEnemy(EnemyKind::Sentry, { 40.5f, 0.75f, -4.0f }, { 40.5f, 0.75f,  2.5f });
     } else if (contract == ContractId::SolarTower) {
         portalCenter = Vector3{ 0.0f, 0.1f, 11.0f };
-        vaults.push_back({ { 0.0f, 0.9f, -2.5f }, 360, 0.0f, 2.0f, false, true, false, RollVaultLoot(true, true) });
-        vaults.push_back({ { 0.0f, 7.6f,  0.0f }, 420, 0.0f, 2.1f, false, true, true, RollVaultLoot(true, true) });
-        vaults.push_back({ { -9.0f, 2.0f,  4.0f }, 180, 0.0f, 1.5f, false, false, false, RollVaultLoot(false, true) });
+        vaults.push_back(makeVault({ 0.0f, 0.9f, -2.5f }, 360, 2.0f, true, true));
+        vaults.push_back(makeVault({ 0.0f, 7.6f,  0.0f }, 420, 2.1f, true, true));
+        vaults.push_back(makeVault({ -9.0f, 2.0f,  4.0f }, 180, 1.5f, false, true));
 
         SpawnEnemy(EnemyKind::Sentry, { -5.0f, 0.0f, -8.0f }, {  5.0f, 0.0f, -8.0f });
         SpawnEnemy(EnemyKind::Scout,  {  7.0f, 0.0f,  3.0f }, {  7.0f, 0.0f, -5.0f });
         SpawnEnemy(EnemyKind::Brute,  {  0.0f, 6.9f,  0.0f }, {  1.5f, 6.9f,  0.0f });
     } else {
         portalCenter = Vector3{ 0.0f, 0.1f, 14.0f };
-        vaults.push_back({ {   0.0f, 1.2f,  -4.0f }, 450, 0.0f, 2.0f, false, true, true, RollVaultLoot(true, true) });
-        vaults.push_back({ { -20.0f, 2.2f,  -5.0f }, 320, 0.0f, 1.7f, false, false, true, RollVaultLoot(true, true) });
-        vaults.push_back({ {  20.0f, 2.2f,  -5.0f }, 320, 0.0f, 1.7f, false, false, true, RollVaultLoot(true, true) });
-        vaults.push_back({ {   0.0f, 3.4f, -24.0f }, 520, 0.0f, 2.2f, false, true, true, RollVaultLoot(true, true) });
+        vaults.push_back(makeVault({   0.0f, 1.2f,  -4.0f }, 450, 2.0f, true, true));
+        vaults.push_back(makeVault({ -20.0f, 2.2f,  -5.0f }, 320, 1.7f, false, true));
+        vaults.push_back(makeVault({  20.0f, 2.2f,  -5.0f }, 320, 1.7f, false, true));
+        vaults.push_back(makeVault({   0.0f, 3.4f, -24.0f }, 520, 2.2f, true, true));
 
         SpawnEnemy(EnemyKind::Scout,  {  -2.5f, 0.5f,  -6.5f }, {  2.5f, 0.5f,  -6.5f });
         SpawnEnemy(EnemyKind::Brute,  { -20.0f, 1.5f,  -3.5f }, {-20.0f, 1.5f,  -6.5f });

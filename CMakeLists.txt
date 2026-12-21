@@ -37,6 +37,7 @@ add_executable(${PROJECT_NAME}
     src/game.cpp
     src/save.cpp
     src/inventory.cpp
+    src/inventory_ui.cpp
     src/net.cpp
     src/audio.cpp
     src/ui.cpp

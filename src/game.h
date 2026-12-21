@@ -43,7 +43,7 @@ struct Vault {
     bool opened = false;
     bool isMain = false;
     bool isOuterIsland = false;
-    std::vector<ItemInstance> loot;
+    Inventory grid{};
 };
 
 struct Enemy {
