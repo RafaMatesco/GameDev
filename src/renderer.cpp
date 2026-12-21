@@ -200,12 +200,21 @@ void Renderer::DrawScene(const World& world, const Player& player, const MagicSy
     }
 
     auto drawStylizedCharacter = [&](const Vector3& pos, float yaw, ClassType cls, bool isRemote) {
-        Color robeColor = (cls == ClassType::FireMage)
-            ? (isRemote ? Color{ 230, 118, 66, 255 } : Color{ 218, 92, 54, 255 })
-            : (isRemote ? Color{ 148, 98, 228, 255 } : Color{ 122, 74, 206, 255 });
-        Color accentColor = (cls == ClassType::FireMage)
-            ? Color{ 255, 165, 65, 255 }
-            : Color{ 195, 115, 255, 255 };
+        Color robeColor{ 218, 92, 54, 255 };
+        Color accentColor{ 255, 165, 65, 255 };
+        switch (cls) {
+            case ClassType::FireMage:
+                robeColor = { 218, 92, 54, 255 }; accentColor = { 255, 165, 65, 255 }; break;
+            case ClassType::GravityWarrior:
+                robeColor = { 122, 74, 206, 255 }; accentColor = { 195, 115, 255, 255 }; break;
+            case ClassType::ShadowWarlock:
+                robeColor = { 54, 42, 82, 255 }; accentColor = { 155, 90, 225, 255 }; break;
+            case ClassType::WindDruid:
+                robeColor = { 58, 158, 108, 255 }; accentColor = { 125, 240, 175, 255 }; break;
+            case ClassType::SpaceSorcerer:
+                robeColor = { 48, 128, 212, 255 }; accentColor = { 110, 232, 255, 255 }; break;
+        }
+        (void)isRemote;
 
         Vector3 right{ std::cos(yaw), 0.0f, std::sin(yaw) };
         Vector3 bodyCenter = Vector3Add(pos, Vector3{ 0.0f, 0.85f, 0.0f });

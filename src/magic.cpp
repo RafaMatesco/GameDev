@@ -156,12 +156,29 @@ void MagicSystem::Update(const World& world, float dt) {
 void MagicSystem::TryCastPrimary(Player& player, const Vector3& aimDir) {
     if (primaryCooldown > 0.0f) return;
 
-    const bool isFire = (player.activeClass == ClassType::FireMage);
-    const float manaCost = isFire ? 8.0f : 14.0f;
-    if (player.mana < manaCost) return;
+    float manaCost = 8.0f;
+    float cd = 0.24f;
+    float speed = 34.0f;
+    float radius = 0.20f;
+    float dmg = 18.0f;
+    Color col{ 255, 128, 40, 255 };
 
+    switch (player.activeClass) {
+        case ClassType::FireMage:
+            manaCost = 8.0f;  cd = 0.24f; speed = 34.0f; radius = 0.20f; dmg = 18.0f; col = { 255, 128, 40, 255 }; break;
+        case ClassType::GravityWarrior:
+            manaCost = 14.0f; cd = 0.55f; speed = 20.0f; radius = 0.34f; dmg = 34.0f; col = { 165, 92, 255, 255 }; break;
+        case ClassType::ShadowWarlock:
+            manaCost = 10.0f; cd = 0.32f; speed = 38.0f; radius = 0.18f; dmg = 24.0f; col = { 110, 62, 165, 255 }; break;
+        case ClassType::WindDruid:
+            manaCost = 6.0f;  cd = 0.18f; speed = 42.0f; radius = 0.16f; dmg = 14.0f; col = { 92, 230, 155, 255 }; break;
+        case ClassType::SpaceSorcerer:
+            manaCost = 12.0f; cd = 0.40f; speed = 48.0f; radius = 0.22f; dmg = 28.0f; col = { 82, 215, 255, 255 }; break;
+    }
+
+    if (player.mana < manaCost) return;
     player.mana -= manaCost;
-    primaryMaxCooldown = isFire ? 0.24f : 0.55f;
+    primaryMaxCooldown = cd;
     primaryCooldown = primaryMaxCooldown;
 
     Vector3 dir = Vector3Normalize(aimDir);
@@ -170,11 +187,11 @@ void MagicSystem::TryCastPrimary(Player& player, const Vector3& aimDir) {
 
     Projectile p{};
     p.position = spawnPos;
-    p.velocity = Vector3Scale(dir, isFire ? 34.0f : 20.0f);
-    p.radius = isFire ? 0.20f : 0.34f;
+    p.velocity = Vector3Scale(dir, speed);
+    p.radius = radius;
     p.lifetime = 2.6f;
-    p.damage = isFire ? 18.0f : 34.0f;
-    p.color = isFire ? Color{ 255, 128, 40, 255 } : Color{ 165, 92, 255, 255 };
+    p.damage = dmg;
+    p.color = col;
     p.ownerClass = player.activeClass;
     projectiles.push_back(p);
 

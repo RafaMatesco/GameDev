@@ -139,7 +139,9 @@ int main() {
     renderer.Init();
 
     const Vector3 kStashPos{ -6.0f, 0.0f, -3.0f };
+    const Vector3 kAlchemyPos{ -6.0f, 0.0f, 4.5f };
     const Vector3 kForgePos{  6.0f, 0.0f, -3.0f };
+    const Vector3 kDummyPos{  6.0f, 0.95f, 4.5f };
     const Vector3 kPortalPos{ 0.0f, 0.0f, -8.5f };
 
     HubStation hubStation = HubStation::None;
@@ -263,12 +265,16 @@ int main() {
                     hubStation = HubStation::None;
                 } else if (hubStation == HubStation::None) {
                     const float dStash = Vector3Distance(player.position, kStashPos);
+                    const float dAlchemy = Vector3Distance(player.position, kAlchemyPos);
                     const float dForge = Vector3Distance(player.position, kForgePos);
                     const float dPortal = Vector3Distance(player.position, kPortalPos);
 
                     if (dStash <= 3.6f) {
                         hubPrompt = "[F] Abrir Bau Permanente";
                         if (IsKeyPressed(KEY_F)) hubStation = HubStation::Stash;
+                    } else if (dAlchemy <= 3.6f) {
+                        hubPrompt = "[F] Abrir Estacao de Alquimia";
+                        if (IsKeyPressed(KEY_F)) hubStation = HubStation::Alchemy;
                     } else if (dForge <= 3.6f) {
                         hubPrompt = "[F] Abrir Forja / Upgrades";
                         if (IsKeyPressed(KEY_F)) hubStation = HubStation::Forge;
@@ -276,6 +282,12 @@ int main() {
                         hubPrompt = "[F] Escolher Contrato / Mapa";
                         if (IsKeyPressed(KEY_F)) hubStation = HubStation::Contracts;
                     }
+                }
+
+                if (hubStation == HubStation::None) {
+                    if (IsKeyPressed(KEY_THREE)) player.activeClass = ClassType::ShadowWarlock;
+                    else if (IsKeyPressed(KEY_FOUR)) player.activeClass = ClassType::WindDruid;
+                    else if (IsKeyPressed(KEY_FIVE)) player.activeClass = ClassType::SpaceSorcerer;
                 }
 
                 if (hubStation == HubStation::Forge) {
@@ -307,8 +319,27 @@ int main() {
                             ? CameraModeView::ThirdPerson
                             : CameraModeView::FirstPerson;
                     }
-                    player.Update(activeWorld, magic.tempPlatforms, dt);
+                    player.Update(activeWorld, magic.tempPlatforms, dt, 1.0f, game.save.GetSpeedMultiplier());
+                    Vector3 aimDir = player.GetAimDirection();
+                    if (IsMouseButtonDown(MOUSE_BUTTON_LEFT)) {
+                        float prevCd = magic.primaryCooldown;
+                        magic.TryCastPrimary(player, aimDir);
+                        if (prevCd <= 0.0f && magic.primaryCooldown > 0.0f) {
+                            audio.PlayCast(player.activeClass);
+                        }
+                    }
                     magic.Update(activeWorld, dt);
+                    // Boneco de Treino no Hub: checa acerto de projéteis
+                    for (auto pit = magic.projectiles.begin(); pit != magic.projectiles.end();) {
+                        if (Vector3Distance(pit->position, kDummyPos) <= 1.25f) {
+                            float dealt = pit->damage * game.save.GetDamageMultiplier();
+                            magic.SpawnBurst(pit->position, pit->color, 8, 4.0f);
+                            game.ShowMessage(TextFormat("Boneco de Treino: -%.0f dano (%s)", dealt, MagicSystem::GetClassName(player.activeClass)), 1.8f);
+                            pit = magic.projectiles.erase(pit);
+                        } else {
+                            ++pit;
+                        }
+                    }
                 }
             } else if (game.phase == RunPhase::Playing) {
                 if (IsKeyPressed(KEY_I) || IsKeyPressed(KEY_TAB)) {
@@ -564,6 +595,66 @@ int main() {
                 hubStation = HubStation::None;
                 drag.Clear();
                 audio.PlayUIClose();
+            }
+        }
+
+        // Overlay: Estação de Alquimia (fabricar poções e runas com materiais do Baú)
+        if (isHub && hubStation == HubStation::Alchemy && pausePage == PausePage::None) {
+            const float pw = 580.0f * s;
+            const float ph = 320.0f * s;
+            const float px = sw * 0.5f - pw * 0.5f;
+            const float py = sh * 0.5f - ph * 0.5f;
+            ui.DrawPanel(Rectangle{ px, py, pw, ph }, Color{ 18, 30, 26, 245 }, Color{ 95, 225, 145, 230 }, 0.05f);
+            ui.DrawTextSmooth("ESTACAO DE ALQUIMIA", px + 22.0f * s, py + 18.0f * s, 21.0f * s, Color{ 115, 240, 165, 255 });
+            if (ui.DrawButton(Rectangle{ px + pw - 96.0f * s, py + 14.0f * s, 78.0f * s, 30.0f * s }, "Fechar", 13.0f * s, Color{ 58, 36, 42, 235 }, Color{ 220, 100, 110, 220 })) {
+                hubStation = HubStation::None;
+            }
+            int runicStone = game.save.CountStashItem(0);
+            int etherEss = game.save.CountStashItem(1);
+            int solarCrys = game.save.CountStashItem(2);
+            ui.DrawTextSmooth(TextFormat("Banco: $%d  |  Pedra Runica: %d  |  Essencia: %d  |  Cristal Solar: %d",
+                                         game.save.bankGold, runicStone, etherEss, solarCrys),
+                              px + 22.0f * s, py + 52.0f * s, 13.0f * s, LIGHTGRAY);
+
+            if (ui.DrawButton(Rectangle{ px + 22.0f * s, py + 92.0f * s, pw - 44.0f * s, 54.0f * s },
+                              "Criar Pocao de Vida (+45 HP)  —  1x Pedra Runica + $20", 15.0f * s,
+                              Color{ 44, 58, 52, 240 }, Color{ 235, 95, 105, 220 })) {
+                if (game.save.bankGold >= 20 && game.save.ConsumeStashItem(0, 1)) {
+                    game.save.bankGold -= 20;
+                    game.save.AddToStash(8, 1);
+                    game.save.Save();
+                    audio.PlayUIEquip();
+                    game.ShowMessage("Pocao de Vida criada e enviada ao Bau!", 2.2f);
+                } else {
+                    audio.PlayUIError();
+                }
+            }
+            if (ui.DrawButton(Rectangle{ px + 22.0f * s, py + 158.0f * s, pw - 44.0f * s, 54.0f * s },
+                              "Criar Elixir de Mana (+50 Mana)  —  1x Essencia Eterea + $30", 15.0f * s,
+                              Color{ 40, 52, 68, 240 }, SKYBLUE)) {
+                if (game.save.bankGold >= 30 && game.save.ConsumeStashItem(1, 1)) {
+                    game.save.bankGold -= 30;
+                    game.save.AddToStash(9, 1);
+                    game.save.Save();
+                    audio.PlayUIEquip();
+                    game.ShowMessage("Elixir de Mana criado e enviado ao Bau!", 2.2f);
+                } else {
+                    audio.PlayUIError();
+                }
+            }
+            if (ui.DrawButton(Rectangle{ px + 22.0f * s, py + 224.0f * s, pw - 44.0f * s, 54.0f * s },
+                              "Forjar Runa de Fogo (+15%% Dano)  —  2x Cristal Solar + $120", 15.0f * s,
+                              Color{ 64, 46, 36, 240 }, GOLD)) {
+                if (game.save.bankGold >= 120 && game.save.CountStashItem(2) >= 2) {
+                    game.save.ConsumeStashItem(2, 2);
+                    game.save.bankGold -= 120;
+                    game.save.AddToStash(10, 1);
+                    game.save.Save();
+                    audio.PlayUIEquip();
+                    game.ShowMessage("Runa de Fogo forjada e enviada ao Bau!", 2.5f);
+                } else {
+                    audio.PlayUIError();
+                }
             }
         }
 
