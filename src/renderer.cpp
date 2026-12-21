@@ -215,6 +215,11 @@ void Renderer::DrawScene(const World& world, const Player& player, const MagicSy
     }
 
     auto drawStylizedCharacter = [&](const Vector3& pos, float yaw, ClassType cls, bool isRemote) {
+        if (hasCustomPlayerModel_) {
+            float yawDeg = -yaw * RAD2DEG + 180.0f;
+            DrawModelEx(customPlayerModel_, pos, Vector3{ 0.0f, 1.0f, 0.0f }, yawDeg, Vector3{ 1.0f, 1.0f, 1.0f }, WHITE);
+            return;
+        }
         Color robeColor{ 218, 92, 54, 255 };
         Color accentColor{ 255, 165, 65, 255 };
         switch (cls) {
