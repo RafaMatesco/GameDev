@@ -26,6 +26,8 @@ struct World {
 
     static World CreateTestArena();
     static World CreateHubIsland();
+    static World CreateSolarTower();
+    static World CreateArcaneAbyss();
 
     // Retorna a posição ajustada da câmera para não atravessar blocos sólidos.
     Vector3 ResolveCameraCollision(const Vector3& pivot, const Vector3& desiredPos, float padding = 0.25f) const;

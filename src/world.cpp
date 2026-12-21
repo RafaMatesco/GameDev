@@ -114,6 +114,56 @@ World World::CreateHubIsland() {
     return world;
 }
 
+World World::CreateSolarTower() {
+    World world;
+    world.arenaHalfExtent = 36.0f;
+    world.blocks.reserve(18);
+
+    const Color stone{ 230, 218, 198, 255 };
+    const Color goldStep{ 232, 188, 92, 255 };
+    const Color pillar{ 165, 148, 132, 255 };
+
+    // Base da Torre Solar
+    world.blocks.push_back({ { 0.0f, -0.5f, 0.0f }, { 28.0f, 1.0f, 28.0f }, stone, BlockKind::Floor });
+    world.blocks.push_back({ { 0.0f, 0.1f, 11.0f }, { 4.4f, 0.2f, 4.4f }, { 82, 200, 230, 255 }, BlockKind::Portal });
+    world.blocks.push_back({ { 0.0f, 1.5f, -5.0f }, { 3.6f, 3.0f, 3.6f }, { 232, 178, 72, 255 }, BlockKind::Vault });
+
+    // Degraus em espiral para o topo
+    world.blocks.push_back({ { -9.0f, 1.0f,  4.0f }, { 4.5f, 0.8f, 4.5f }, goldStep, BlockKind::Platform });
+    world.blocks.push_back({ { -9.0f, 2.4f, -4.0f }, { 4.5f, 0.8f, 4.5f }, goldStep, BlockKind::Platform });
+    world.blocks.push_back({ {  0.0f, 3.8f, -11.0f }, { 8.0f, 0.8f, 5.0f }, goldStep, BlockKind::Platform });
+    world.blocks.push_back({ {  9.0f, 5.2f, -4.0f }, { 5.0f, 0.8f, 5.0f }, goldStep, BlockKind::Platform });
+    world.blocks.push_back({ {  0.0f, 6.4f,  0.0f }, { 7.0f, 1.0f, 7.0f }, { 246, 204, 102, 255 }, BlockKind::Platform });
+
+    world.blocks.push_back({ { -11.0f, 2.5f, -11.0f }, { 2.0f, 5.0f, 2.0f }, pillar, BlockKind::Solid });
+    world.blocks.push_back({ {  11.0f, 2.5f, -11.0f }, { 2.0f, 5.0f, 2.0f }, pillar, BlockKind::Solid });
+
+    return world;
+}
+
+World World::CreateArcaneAbyss() {
+    World world;
+    world.arenaHalfExtent = 46.0f;
+    world.blocks.reserve(16);
+
+    const Color obsidian{ 128, 122, 152, 255 };
+    const Color crystal{ 148, 118, 215, 255 };
+
+    // Ilha inicial (portal)
+    world.blocks.push_back({ { 0.0f, -0.5f, 10.0f }, { 14.0f, 1.0f, 14.0f }, obsidian, BlockKind::Floor });
+    world.blocks.push_back({ { 0.0f, 0.1f, 14.0f }, { 4.4f, 0.2f, 4.4f }, { 82, 200, 230, 255 }, BlockKind::Portal });
+
+    // Ilhas separadas por vãos maiores (incentiva Ponte de Luz e Salto Gravitacional)
+    world.blocks.push_back({ { 0.0f, 0.0f, -5.0f }, { 12.0f, 1.0f, 12.0f }, obsidian, BlockKind::Floor });
+    world.blocks.push_back({ { 0.0f, 1.5f, -6.0f }, { 3.6f, 3.0f, 3.6f }, { 232, 178, 72, 255 }, BlockKind::Vault });
+
+    world.blocks.push_back({ { -20.0f, 1.0f, -5.0f }, { 11.0f, 1.0f, 11.0f }, crystal, BlockKind::Floor });
+    world.blocks.push_back({ {  20.0f, 1.0f, -5.0f }, { 11.0f, 1.0f, 11.0f }, crystal, BlockKind::Floor });
+    world.blocks.push_back({ {   0.0f, 2.2f, -24.0f }, { 12.0f, 1.0f, 12.0f }, crystal, BlockKind::Floor });
+
+    return world;
+}
+
 Vector3 World::ResolveCameraCollision(const Vector3& pivot, const Vector3& desiredPos, float padding) const {
     Vector3 dir = Vector3Subtract(desiredPos, pivot);
     float maxDist = Vector3Length(dir);
