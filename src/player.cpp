@@ -41,7 +41,8 @@ void Player::AddImpulse(const Vector3& impulse, float duration) {
     impulseTimer = duration;
 }
 
-void Player::Update(const World& world, const std::vector<TempPlatform>& tempPlatforms, float dt) {
+void Player::Update(const World& world, const std::vector<TempPlatform>& tempPlatforms, float dt,
+                    float gravityScale, float speedScale) {
     constexpr float kMouseSensitivity = 0.0025f;
     Vector2 mouseDelta = GetMouseDelta();
     yaw += mouseDelta.x * kMouseSensitivity;
@@ -63,7 +64,7 @@ void Player::Update(const World& world, const std::vector<TempPlatform>& tempPla
         if (IsKeyDown(KEY_D)) moveDir = Vector3Add(moveDir, right);
         if (IsKeyDown(KEY_A)) moveDir = Vector3Subtract(moveDir, right);
 
-        float speed = IsKeyDown(KEY_LEFT_SHIFT) ? kSprintSpeed : kWalkSpeed;
+        float speed = (IsKeyDown(KEY_LEFT_SHIFT) ? kSprintSpeed : kWalkSpeed) * speedScale;
         if (Vector3LengthSqr(moveDir) > 0.0f) {
             moveDir = Vector3Normalize(moveDir);
             velocity.x = moveDir.x * speed;
@@ -79,7 +80,7 @@ void Player::Update(const World& world, const std::vector<TempPlatform>& tempPla
         grounded = false;
     }
 
-    velocity.y -= kGravity * dt;
+    velocity.y -= (kGravity * gravityScale) * dt;
 
     auto resolveAxis = [&](float& posAxis, float& velAxis, int axis) {
         posAxis += velAxis * dt;

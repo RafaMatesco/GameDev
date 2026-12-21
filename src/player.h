@@ -32,7 +32,8 @@ struct Player {
     BoundingBox GetBounds() const;
     Vector3 GetAimDirection() const;
     void AddImpulse(const Vector3& impulse, float duration);
-    void Update(const World& world, const std::vector<TempPlatform>& tempPlatforms, float dt);
+    void Update(const World& world, const std::vector<TempPlatform>& tempPlatforms, float dt,
+                float gravityScale = 1.0f, float speedScale = 1.0f);
 };
 
 Vector3 GetForwardXZ(float yaw);

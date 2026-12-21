@@ -341,7 +341,8 @@ int main() {
                             ? CameraModeView::ThirdPerson
                             : CameraModeView::FirstPerson;
                     }
-                    player.Update(activeWorld, magic.tempPlatforms, dt);
+                    const float gravScale = (game.activeModifier == RunModifier::LowGravity) ? 0.55f : 1.0f;
+                player.Update(activeWorld, magic.tempPlatforms, dt, gravScale, game.save.GetSpeedMultiplier());
                     Vector3 aimDir = player.GetAimDirection();
 
                     if (IsMouseButtonDown(MOUSE_BUTTON_LEFT)) {
