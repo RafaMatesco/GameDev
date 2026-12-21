@@ -413,16 +413,16 @@ int main() {
 
         // Pílulas de atalhos de gameplay
         if (!uiOpen && (isHub || game.phase == RunPhase::Playing)) {
-            float py = static_cast<float>(sh) - 34.0f * s;
-            ui.DrawKeyPill(sw * 0.5f - 240.0f * s, py, "V", "Cam");
-            ui.DrawKeyPill(sw * 0.5f - 165.0f * s, py, "M", "Mapa");
-            ui.DrawKeyPill(sw * 0.5f - 80.0f * s,  py, "1/2", "Classe");
+            float py = static_cast<float>(sh) - 42.0f * s;
+            ui.DrawKeyPill(sw * 0.5f - 295.0f * s, py, "V", "Cam");
+            ui.DrawKeyPill(sw * 0.5f - 195.0f * s, py, "M", "Mapa");
+            ui.DrawKeyPill(sw * 0.5f - 90.0f * s,  py, "1/2", "Classe");
             if (!isHub) {
-                ui.DrawKeyPill(sw * 0.5f + 22.0f * s,  py, "I", "Mochila");
-                ui.DrawKeyPill(sw * 0.5f + 118.0f * s, py, "ESC", "Menu");
+                ui.DrawKeyPill(sw * 0.5f + 38.0f * s,  py, "I", "Mochila");
+                ui.DrawKeyPill(sw * 0.5f + 158.0f * s, py, "ESC", "Menu");
             } else {
-                ui.DrawKeyPill(sw * 0.5f + 22.0f * s,  py, "F", "Usar");
-                ui.DrawKeyPill(sw * 0.5f + 100.0f * s, py, "ESC", "Menu");
+                ui.DrawKeyPill(sw * 0.5f + 38.0f * s,  py, "F", "Usar");
+                ui.DrawKeyPill(sw * 0.5f + 138.0f * s, py, "ESC", "Menu");
             }
         }
 

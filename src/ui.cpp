@@ -19,7 +19,8 @@ void UIManager::Init() {
         if (FileExists(path)) {
             font_ = LoadFontEx(path, 48, nullptr, 250);
             if (font_.texture.id > 0) {
-                SetTextureFilter(font_.texture, TEXTURE_FILTER_BILINEAR);
+                GenTextureMipmaps(&font_.texture);
+                SetTextureFilter(font_.texture, TEXTURE_FILTER_TRILINEAR);
                 customFontLoaded_ = true;
                 break;
             }
@@ -78,6 +79,7 @@ bool UIManager::DrawButton(Rectangle rect, const char* label, float fontSize, Co
 }
 
 void UIManager::DrawSmoothBar(float x, float y, float width, float height, float value, float maxValue, Color fillColor, const char* label) const {
+    const float s = GetUIScale(GetScreenHeight());
     float ratio = (maxValue > 0.0f) ? (value / maxValue) : 0.0f;
     if (ratio < 0.0f) ratio = 0.0f;
     if (ratio > 1.0f) ratio = 1.0f;
@@ -90,16 +92,19 @@ void UIManager::DrawSmoothBar(float x, float y, float width, float height, float
     }
     DrawRectangleRoundedLinesEx(bg, 0.45f, 8, 1.2f, Color{ 255, 255, 255, 110 });
 
+    const float fontSize = 14.0f * s;
     const char* txt = TextFormat("%s  %.0f / %.0f", label, value, maxValue);
-    DrawTextSmooth(txt, x + 10.0f, y + (height - 14.0f) * 0.5f, 14.0f, WHITE);
+    DrawTextSmooth(txt, x + 10.0f * s, y + (height - fontSize) * 0.5f, fontSize, WHITE);
 }
 
 void UIManager::DrawProgressBar(float x, float y, float width, float height, float ratio, Color fillColor, const char* label) const {
+    const float s = GetUIScale(GetScreenHeight());
     if (ratio < 0.0f) ratio = 0.0f;
     if (ratio > 1.0f) ratio = 1.0f;
 
-    float tw = MeasureTextSmooth(label, 16.0f);
-    DrawTextSmooth(label, x + (width - tw) * 0.5f, y - 24.0f, 16.0f, WHITE);
+    const float fontSize = 16.0f * s;
+    float tw = MeasureTextSmooth(label, fontSize);
+    DrawTextSmooth(label, x + (width - tw) * 0.5f, y - fontSize - 8.0f * s, fontSize, WHITE);
 
     Rectangle bg{ x, y, width, height };
     DrawRectangleRounded(bg, 0.45f, 8, Color{ 18, 24, 34, 215 });
@@ -111,19 +116,25 @@ void UIManager::DrawProgressBar(float x, float y, float width, float height, flo
 }
 
 void UIManager::DrawKeyPill(float x, float y, const char* key, const char* label) const {
-    float kw = MeasureTextSmooth(key, 12.0f) + 12.0f;
-    float lw = MeasureTextSmooth(label, 13.0f);
-    float totalW = kw + lw + 12.0f;
+    const float s = GetUIScale(GetScreenHeight());
+    const float keyFont = 13.0f * s;
+    const float lblFont = 14.0f * s;
+    const float pillH = 28.0f * s;
+    const float pad = 4.0f * s;
+    float kw = MeasureTextSmooth(key, keyFont) + 14.0f * s;
+    float lw = MeasureTextSmooth(label, lblFont);
+    float totalW = kw + lw + 18.0f * s;
 
-    DrawRectangleRounded(Rectangle{ x, y, totalW, 24.0f }, 0.35f, 6, Color{ 18, 24, 34, 185 });
-    DrawRectangleRounded(Rectangle{ x + 3.0f, y + 3.0f, kw, 18.0f }, 0.3f, 6, Color{ 52, 68, 92, 235 });
-    DrawTextSmooth(key, x + 9.0f, y + 6.0f, 12.0f, GOLD);
-    DrawTextSmooth(label, x + kw + 7.0f, y + 5.5f, 13.0f, Color{ 225, 232, 242, 255 });
+    DrawRectangleRounded(Rectangle{ x, y, totalW, pillH }, 0.35f, 6, Color{ 18, 24, 34, 195 });
+    DrawRectangleRounded(Rectangle{ x + pad, y + pad, kw, pillH - pad * 2.0f }, 0.3f, 6, Color{ 52, 68, 92, 240 });
+    DrawTextSmooth(key, x + pad + 7.0f * s, y + (pillH - keyFont) * 0.5f, keyFont, GOLD);
+    DrawTextSmooth(label, x + kw + 10.0f * s, y + (pillH - lblFont) * 0.5f, lblFont, Color{ 228, 235, 245, 255 });
 }
 
 void UIManager::DrawAbilityCard(float x, float y, float width, float height, const char* key, const char* name, float cd, float maxCd) const {
+    const float s = GetUIScale(GetScreenHeight());
     const bool ready = (cd <= 0.0f);
-    Color bg = ready ? Color{ 22, 30, 44, 220 } : Color{ 38, 26, 30, 215 };
+    Color bg = ready ? Color{ 22, 30, 44, 222 } : Color{ 38, 26, 30, 218 };
     Color border = ready ? Color{ 100, 200, 255, 210 } : Color{ 165, 100, 105, 175 };
 
     Rectangle rect{ x, y, width, height };
@@ -132,34 +143,38 @@ void UIManager::DrawAbilityCard(float x, float y, float width, float height, con
     if (!ready && maxCd > 0.0f) {
         float ratio = cd / maxCd;
         if (ratio > 1.0f) ratio = 1.0f;
-        DrawRectangleRounded(Rectangle{ x + 2.0f, y + height - 6.0f, (width - 4.0f) * ratio, 4.0f }, 0.5f, 4, Color{ 255, 130, 95, 220 });
+        DrawRectangleRounded(Rectangle{ x + 2.0f, y + height - 6.0f * s, (width - 4.0f) * ratio, 4.0f * s }, 0.5f, 4, Color{ 255, 130, 95, 220 });
     }
 
-    DrawTextSmooth(key, x + 10.0f, y + 7.0f, 15.0f, ready ? GOLD : Color{ 195, 195, 200, 255 });
-    DrawTextSmooth(name, x + 10.0f, y + 27.0f, 12.0f, Color{ 230, 236, 244, 255 });
+    const float keyFont = 15.0f * s;
+    const float nameFont = 12.5f * s;
+    const float cdFont = 13.0f * s;
+    DrawTextSmooth(key, x + 10.0f * s, y + 7.0f * s, keyFont, ready ? GOLD : Color{ 195, 195, 200, 255 });
+    DrawTextSmooth(name, x + 10.0f * s, y + 28.0f * s, nameFont, Color{ 230, 236, 244, 255 });
 
     if (!ready) {
         const char* cdTxt = TextFormat("%.1fs", cd);
-        float cw = MeasureTextSmooth(cdTxt, 13.0f);
-        DrawTextSmooth(cdTxt, x + width - cw - 10.0f, y + 8.0f, 13.0f, Color{ 255, 175, 135, 255 });
+        float cw = MeasureTextSmooth(cdTxt, cdFont);
+        DrawTextSmooth(cdTxt, x + width - cw - 10.0f * s, y + 8.0f * s, cdFont, Color{ 255, 175, 135, 255 });
     }
 }
 
 void UIManager::DrawMapWidget(Rectangle rect, const World& world, const Player& player, const ExtractionState& game,
                               const std::unordered_map<uint32_t, RemotePlayer>* remotePlayers, bool isHub, bool expanded) const {
-    Color bg = expanded ? Color{ 14, 20, 30, 215 } : Color{ 16, 22, 34, 190 };
+    const float s = GetUIScale(GetScreenHeight());
+    Color bg = expanded ? Color{ 14, 20, 30, 215 } : Color{ 16, 22, 34, 195 };
     Color border = expanded ? Color{ 110, 205, 255, 230 } : Color{ 255, 255, 255, 130 };
     DrawPanel(rect, bg, border, expanded ? 0.06f : 0.14f);
 
     if (expanded) {
         const char* title = isHub ? "MAPA DO ESCONDERIJO  [M] fechar" : "MAPA DAS ILHAS  [M] fechar";
-        DrawTextSmooth(title, rect.x + 16.0f, rect.y + 12.0f, 16.0f, Color{ 225, 238, 252, 255 });
+        DrawTextSmooth(title, rect.x + 18.0f * s, rect.y + 12.0f * s, 18.0f * s, Color{ 225, 238, 252, 255 });
     }
 
-    const float pad = expanded ? 36.0f : 8.0f;
+    const float pad = expanded ? 36.0f * s : 8.0f * s;
     const float cx = rect.x + rect.width * 0.5f;
-    const float cy = rect.y + (expanded ? (rect.height * 0.5f + 12.0f) : (rect.height * 0.5f));
-    const float scale = expanded ? 5.2f : 2.35f; // pixels por metro no mundo
+    const float cy = rect.y + (expanded ? (rect.height * 0.5f + 12.0f * s) : (rect.height * 0.5f));
+    const float scale = (expanded ? 5.2f : 2.35f) * s; // pixels por metro no mundo
 
     BeginScissorMode(static_cast<int>(rect.x + 4), static_cast<int>(rect.y + 4),
                      static_cast<int>(rect.width - 8), static_cast<int>(rect.height - 8));
