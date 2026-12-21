@@ -121,8 +121,19 @@ int main() {
     MagicSystem magic{};
     ExtractionState game{};
     ExtractionState emptyState{};
-    game.save.Load();
+    std::vector<std::string> saveSlots = ListSaveSlots();
+    int selectedSaveIdx = 0;
+    int menuEditField = 0; // 0 = nenhum, 1 = nome, 2 = tag do clã
+    auto loadSelectedSave = [&]() {
+        if (saveSlots.empty()) saveSlots = ListSaveSlots();
+        if (selectedSaveIdx >= static_cast<int>(saveSlots.size())) selectedSaveIdx = 0;
+        game.save = SaveData{};
+        game.save.Load(saveSlots[selectedSaveIdx].c_str());
+        net.SetIdentity(game.save.playerName.c_str(), game.save.clanTag.c_str());
+    };
+    loadSelectedSave();
     ResetEntireRun(player, magic, game, false);
+    game.phase = RunPhase::MainMenu;
 
     Renderer renderer;
     renderer.Init();
@@ -155,8 +166,8 @@ int main() {
             showDebugHud = !showDebugHud;
         }
 
-        // Tratamento centralizado do botão ESC
-        if (IsKeyPressed(KEY_ESCAPE)) {
+        // Tratamento centralizado do botão ESC (ignorado no Menu Inicial)
+        if (IsKeyPressed(KEY_ESCAPE) && game.phase != RunPhase::MainMenu) {
             if (pausePage == PausePage::Settings) {
                 pausePage = PausePage::Main;
             } else if (pausePage == PausePage::Main) {
@@ -171,7 +182,7 @@ int main() {
             }
         }
 
-        if (pausePage == PausePage::None) {
+        if (pausePage == PausePage::None && game.phase != RunPhase::MainMenu) {
             if (IsKeyPressed(KEY_M)) {
                 mapExpanded = !mapExpanded;
             }
@@ -209,15 +220,38 @@ int main() {
             }
         }
 
-        const bool isHub = (game.phase == RunPhase::Hub);
+        const bool isMenu = (game.phase == RunPhase::MainMenu);
+        const bool isHub = (game.phase == RunPhase::Hub || isMenu);
         const World& activeWorld = isHub ? hubWorld
             : (game.activeContract == ContractId::SolarTower ? solarWorld
             : (game.activeContract == ContractId::ArcaneAbyss ? abyssWorld : windWorld));
 
-        bool uiOpen = (pausePage != PausePage::None) || (game.phase == RunPhase::Extracted || game.phase == RunPhase::Defeated);
+        bool uiOpen = isMenu || (pausePage != PausePage::None) || (game.phase == RunPhase::Extracted || game.phase == RunPhase::Defeated);
         const char* hubPrompt = nullptr;
 
-        if (pausePage == PausePage::None) {
+        if (isMenu && menuEditField != 0) {
+            std::string& targetStr = (menuEditField == 1) ? game.save.playerName : game.save.clanTag;
+            size_t maxLen = (menuEditField == 1) ? 16 : 5;
+            int ch = GetCharPressed();
+            while (ch > 0) {
+                if (ch >= 32 && ch <= 125 && targetStr.size() < maxLen) {
+                    targetStr.push_back(static_cast<char>(ch));
+                    game.save.Save();
+                    net.SetIdentity(game.save.playerName.c_str(), game.save.clanTag.c_str());
+                }
+                ch = GetCharPressed();
+            }
+            if (IsKeyPressed(KEY_BACKSPACE) && !targetStr.empty()) {
+                targetStr.pop_back();
+                game.save.Save();
+                net.SetIdentity(game.save.playerName.c_str(), game.save.clanTag.c_str());
+            }
+            if (IsKeyPressed(KEY_ENTER)) {
+                menuEditField = 0;
+            }
+        }
+
+        if (pausePage == PausePage::None && !isMenu) {
             if (isHub) {
                 if (hubStation != HubStation::None && IsKeyPressed(KEY_F)) {
                     hubStation = HubStation::None;
@@ -365,13 +399,21 @@ int main() {
         }
 
         Camera3D camera = BuildPlayerCamera(player, activeWorld, viewMode);
+        if (isMenu) {
+            float t = static_cast<float>(GetTime()) * 0.18f;
+            camera.position = Vector3{ std::sin(t) * 16.0f, 8.5f, std::cos(t) * 16.0f };
+            camera.target = Vector3{ 0.0f, 1.2f, -2.0f };
+            camera.up = Vector3{ 0.0f, 1.0f, 0.0f };
+            camera.fovy = 55.0f;
+            camera.projection = CAMERA_PERSPECTIVE;
+        }
 
         BeginDrawing();
         ClearBackground(isHub ? Color{ 165, 208, 232, 255 } : Color{ 148, 194, 236, 255 });
 
         BeginMode3D(camera);
         renderer.DrawScene(activeWorld, player, magic, isHub ? emptyState : game, camera,
-                           viewMode == CameraModeView::ThirdPerson, &net.GetRemotePlayers(), isHub);
+                           !isMenu && (viewMode == CameraModeView::ThirdPerson), &net.GetRemotePlayers(), isHub);
         if (isHub) {
             DrawCylinderWires(Vector3{ -6.0f, 1.55f, -3.0f }, 1.2f, 1.2f, 0.15f, 20, GOLD);
             DrawCylinderWires(Vector3{  6.0f, 1.95f, -3.0f }, 1.3f, 1.3f, 0.15f, 20, Color{ 185, 115, 255, 255 });
@@ -383,8 +425,29 @@ int main() {
         const int sh = GetScreenHeight();
         const float s = UIManager::GetUIScale(sh);
 
+        // Nameplates ([TAG] Nome) acima da cabeça dos jogadores remotos
+        if (!isMenu) {
+            Vector3 camFwd = Vector3Normalize(Vector3Subtract(camera.target, camera.position));
+            for (const auto& [id, rp] : net.GetRemotePlayers()) {
+                if (rp.isHub != isHub) continue;
+                Vector3 headWorld = Vector3Add(rp.position, Vector3{ 0.0f, 2.45f, 0.0f });
+                Vector3 toHead = Vector3Subtract(headWorld, camera.position);
+                if (Vector3DotProduct(camFwd, toHead) <= 0.1f) continue;
+
+                Vector2 screenPos = GetWorldToScreen(headWorld, camera);
+                const char* displayName = (rp.name[0] != '\0') ? rp.name : TextFormat("Player %u", rp.id);
+                const char* label = (rp.clanTag[0] != '\0') ? TextFormat("[%s] %s", rp.clanTag, displayName) : displayName;
+                bool friendly = net.IsFriendly(rp);
+                float fontSize = 13.0f * s;
+                float tw = ui.MeasureTextSmooth(label, fontSize);
+                Rectangle tagRect{ screenPos.x - tw * 0.5f - 8.0f * s, screenPos.y - 12.0f * s, tw + 16.0f * s, 22.0f * s };
+                ui.DrawPanel(tagRect, Color{ 16, 22, 34, 205 }, friendly ? Color{ 85, 185, 255, 230 } : Color{ 235, 105, 110, 220 }, 0.35f);
+                ui.DrawTextSmooth(label, tagRect.x + 8.0f * s, tagRect.y + 4.0f * s, fontSize, friendly ? Color{ 140, 215, 255, 255 } : WHITE);
+            }
+        }
+
         // Mira limpa no centro
-        if (!uiOpen && (isHub || game.phase == RunPhase::Playing)) {
+        if (!uiOpen && !isMenu && (isHub || game.phase == RunPhase::Playing)) {
             DrawCircle(sw / 2, sh / 2, 3.0f * s, Color{ 255, 255, 255, 225 });
             DrawCircleLines(sw / 2, sh / 2, 6.5f * s, Color{ 255, 255, 255, 115 });
         }
@@ -394,7 +457,7 @@ int main() {
         ui.DrawTextSmooth(TextFormat("FPS: %d", GetFPS()), 26.0f * s, 21.0f * s, 16.0f * s, Color{ 125, 225, 255, 255 });
 
         // Mini-mapa fixo (canto superior esquerdo)
-        if (!mapExpanded && pausePage == PausePage::None && (isHub || game.phase == RunPhase::Playing)) {
+        if (!isMenu && !mapExpanded && pausePage == PausePage::None && (isHub || game.phase == RunPhase::Playing)) {
             ui.DrawMapWidget(Rectangle{ 14.0f * s, 54.0f * s, 164.0f * s, 164.0f * s }, activeWorld, player, game, &net.GetRemotePlayers(), isHub, false);
         }
 
@@ -693,11 +756,96 @@ int main() {
             }
         }
 
+        // === MENU INICIAL (SAVES ESTILO MINECRAFT + IDENTIDADE) ===
+        if (isMenu) {
+            DrawRectangle(0, 0, sw, sh, Color{ 10, 14, 24, 155 });
+            const float pw = 700.0f * s;
+            const float ph = 490.0f * s;
+            const float px = sw * 0.5f - pw * 0.5f;
+            const float py = sh * 0.5f - ph * 0.5f;
+            ui.DrawPanel(Rectangle{ px, py, pw, ph }, Color{ 18, 24, 36, 244 }, GOLD, 0.05f);
+
+            const char* title = "ARCANE HEIST";
+            float tw = ui.MeasureTextSmooth(title, 34.0f * s);
+            ui.DrawTextSmooth(title, sw * 0.5f - tw * 0.5f, py + 18.0f * s, 34.0f * s, GOLD);
+            ui.DrawTextSmooth("SELECIONE OU CRIE UM MUNDO (SAVE ISOLADO)", px + 24.0f * s, py + 62.0f * s, 14.0f * s, SKYBLUE);
+
+            // Lista de saves em saves/*.dat
+            for (int i = 0; i < static_cast<int>(saveSlots.size()) && i < 4; ++i) {
+                SaveData preview{};
+                preview.Load(saveSlots[i].c_str());
+                bool selected = (i == selectedSaveIdx);
+                float rowY = py + 90.0f * s + i * 54.0f * s;
+                Rectangle slotRect{ px + 24.0f * s, rowY, pw - 134.0f * s, 46.0f * s };
+                const char* tagPrefix = preview.clanTag.empty() ? "" : TextFormat("[%s] ", preview.clanTag.c_str());
+                const char* rowLabel = TextFormat("%s%s  —  $%d  |  Runs: %d  |  Extracoes: %d",
+                                                  tagPrefix, preview.playerName.c_str(), preview.bankGold, preview.totalRuns, preview.totalExtractions);
+                if (ui.DrawButton(slotRect, rowLabel, 14.5f * s,
+                                  selected ? Color{ 44, 68, 92, 242 } : Color{ 28, 34, 48, 232 },
+                                  selected ? GOLD : Color{ 85, 102, 128, 190 })) {
+                    selectedSaveIdx = i;
+                    menuEditField = 0;
+                    loadSelectedSave();
+                }
+
+                if (saveSlots.size() > 1) {
+                    if (ui.DrawButton(Rectangle{ px + pw - 100.0f * s, rowY, 76.0f * s, 46.0f * s },
+                                      "Excluir", 13.0f * s, Color{ 76, 34, 42, 235 }, Color{ 225, 95, 105, 220 })) {
+                        DeleteSaveSlot(saveSlots[i]);
+                        saveSlots = ListSaveSlots();
+                        if (selectedSaveIdx >= static_cast<int>(saveSlots.size())) selectedSaveIdx = 0;
+                        loadSelectedSave();
+                        break;
+                    }
+                }
+            }
+
+            // Campos editáveis de Nome e Tag do Clã
+            float idY = py + 316.0f * s;
+            ui.DrawTextSmooth("Identidade no Servidor (clique para digitar):", px + 24.0f * s, idY, 13.0f * s, LIGHTGRAY);
+            if (ui.DrawButton(Rectangle{ px + 24.0f * s, idY + 22.0f * s, 360.0f * s, 38.0f * s },
+                              TextFormat("Nome: %s%s", game.save.playerName.c_str(), menuEditField == 1 ? "_" : ""),
+                              15.0f * s, Color{ 28, 36, 52, 240 }, menuEditField == 1 ? GOLD : SKYBLUE)) {
+                menuEditField = (menuEditField == 1) ? 0 : 1;
+            }
+            if (ui.DrawButton(Rectangle{ px + 398.0f * s, idY + 22.0f * s, 278.0f * s, 38.0f * s },
+                              TextFormat("Cla [TAG]: %s%s", game.save.clanTag.c_str(), menuEditField == 2 ? "_" : ""),
+                              15.0f * s, Color{ 28, 36, 52, 240 }, menuEditField == 2 ? GOLD : SKYBLUE)) {
+                menuEditField = (menuEditField == 2) ? 0 : 2;
+            }
+
+            // Botões de ação: + Novo Mundo | ENTRAR NO MUNDO | Sair
+            float btnY = py + ph - 68.0f * s;
+            if (ui.DrawButton(Rectangle{ px + 24.0f * s, btnY, 195.0f * s, 46.0f * s },
+                              "+ Novo Mundo", 16.0f * s, Color{ 38, 52, 82, 240 }, SKYBLUE)) {
+                if (saveSlots.size() < 4) {
+                    CreateNextSaveSlot();
+                    saveSlots = ListSaveSlots();
+                    selectedSaveIdx = static_cast<int>(saveSlots.size()) - 1;
+                    loadSelectedSave();
+                } else {
+                    audio.PlayUIError();
+                }
+            }
+            if (ui.DrawButton(Rectangle{ px + 232.0f * s, btnY, 276.0f * s, 46.0f * s },
+                              "ENTRAR NO MUNDO", 18.0f * s, Color{ 38, 86, 68, 245 }, Color{ 100, 240, 190, 235 })) {
+                menuEditField = 0;
+                loadSelectedSave();
+                ResetEntireRun(player, magic, game, false);
+                audio.PlayUIOpen();
+            }
+            if (ui.DrawButton(Rectangle{ px + 522.0f * s, btnY, 154.0f * s, 46.0f * s },
+                              "Sair", 16.0f * s, Color{ 82, 36, 44, 240 }, Color{ 235, 95, 105, 220 })) {
+                game.save.Save();
+                shouldQuit = true;
+            }
+        }
+
         // === MENU ESC ===
         if (pausePage != PausePage::None) {
             DrawRectangle(0, 0, sw, sh, Color{ 8, 12, 20, 175 });
             const float pw = 420.0f * s;
-            const float ph = (pausePage == PausePage::Main) ? (290.0f * s) : (360.0f * s);
+            const float ph = (pausePage == PausePage::Main) ? (350.0f * s) : (360.0f * s);
             const float px = sw * 0.5f - pw * 0.5f;
             const float py = sh * 0.5f - ph * 0.5f;
             ui.DrawPanel(Rectangle{ px, py, pw, ph }, Color{ 20, 26, 40, 246 }, Color{ 110, 195, 250, 220 }, 0.06f);
@@ -715,6 +863,14 @@ int main() {
                     pausePage = PausePage::Settings;
                 }
                 if (ui.DrawButton(Rectangle{ px + 40.0f * s, py + 206.0f * s, pw - 80.0f * s, 48.0f * s },
+                                  "Trocar Mundo (Menu)", 18.0f * s, Color{ 56, 48, 78, 240 }, GOLD)) {
+                    game.save.Save();
+                    pausePage = PausePage::None;
+                    hubStation = HubStation::None;
+                    saveSlots = ListSaveSlots();
+                    game.phase = RunPhase::MainMenu;
+                }
+                if (ui.DrawButton(Rectangle{ px + 40.0f * s, py + 268.0f * s, pw - 80.0f * s, 48.0f * s },
                                   "Sair do Jogo (Salvar)", 18.0f * s, Color{ 82, 36, 44, 240 }, Color{ 235, 95, 105, 220 })) {
                     game.save.Save();
                     shouldQuit = true;
