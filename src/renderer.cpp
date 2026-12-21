@@ -116,13 +116,30 @@ void Renderer::DrawScene(const World& world, const Player& player, const MagicSy
         }
     }
 
-    // Guardas / Golens
+    // Guardas / Golens (Sentry, Scout, Brute)
     for (const auto& e : game.enemies) {
         if (!e.alive) continue;
-        Color bodyColor = (e.hitFlashTimer > 0.0f) ? WHITE : Color{ 182, 62, 74, 255 };
-        Vector3 bodyCenter = Vector3Add(e.position, Vector3{ 0.0f, 0.92f, 0.0f });
-        DrawCube(bodyCenter, 0.9f, 1.35f, 0.7f, bodyColor);
-        DrawSphere(Vector3Add(e.position, Vector3{ 0.0f, 1.82f, 0.0f }), 0.34f, (e.hitFlashTimer > 0.0f) ? WHITE : Color{ 95, 38, 48, 255 });
+        Color baseBody = { 182, 62, 74, 255 };
+        Color baseHead = { 95, 38, 48, 255 };
+        float bodyW = 0.9f, bodyH = 1.35f, bodyD = 0.7f;
+        float headR = 0.34f;
+        if (e.kind == EnemyKind::Scout) {
+            baseBody = { 235, 148, 48, 255 };
+            baseHead = { 125, 70, 22, 255 };
+            bodyW = 0.65f; bodyH = 1.0f; bodyD = 0.55f;
+            headR = 0.25f;
+        } else if (e.kind == EnemyKind::Brute) {
+            baseBody = { 118, 42, 108, 255 };
+            baseHead = { 62, 24, 58, 255 };
+            bodyW = 1.45f; bodyH = 1.95f; bodyD = 1.15f;
+            headR = 0.48f;
+        }
+
+        Color bodyColor = (e.hitFlashTimer > 0.0f) ? WHITE : baseBody;
+        Color headColor = (e.hitFlashTimer > 0.0f) ? WHITE : baseHead;
+        Vector3 bodyCenter = Vector3Add(e.position, Vector3{ 0.0f, bodyH * 0.5f + 0.1f, 0.0f });
+        DrawCube(bodyCenter, bodyW, bodyH, bodyD, bodyColor);
+        DrawSphere(Vector3Add(e.position, Vector3{ 0.0f, bodyH + headR * 0.95f + 0.1f, 0.0f }), headR, headColor);
     }
 
     if (drawPlayerModel) {
@@ -155,15 +172,15 @@ void Renderer::DrawScene(const World& world, const Player& player, const MagicSy
     for (const auto& e : game.enemies) {
         if (!e.alive || e.hp >= e.maxHp) continue;
         float ratio = e.hp / e.maxHp;
-        Vector3 barPos = Vector3Add(e.position, Vector3{ 0.0f, 2.38f, 0.0f });
-        DrawCube(barPos, 1.0f, 0.12f, 0.12f, Color{ 30, 30, 35, 255 });
-        DrawCube(Vector3Add(barPos, Vector3{ -0.5f * (1.0f - ratio), 0.0f, 0.0f }), ratio, 0.10f, 0.14f, Color{ 240, 75, 75, 255 });
+        Vector3 barPos = Vector3Add(e.position, Vector3{ 0.0f, e.height + 0.45f, 0.0f });
+        DrawCube(barPos, 1.1f, 0.12f, 0.12f, Color{ 30, 30, 35, 255 });
+        DrawCube(Vector3Add(barPos, Vector3{ -0.55f * (1.0f - ratio), 0.0f, 0.0f }), 1.1f * ratio, 0.10f, 0.14f, Color{ 240, 75, 75, 255 });
     }
 
     // Projéteis inimigos
     for (const auto& ep : game.enemyProjectiles) {
-        DrawSphere(ep.position, ep.radius, Color{ 255, 58, 88, 255 });
-        DrawSphere(ep.position, ep.radius * 0.45f, Color{ 255, 220, 220, 220 });
+        DrawSphere(ep.position, ep.radius, ep.color);
+        DrawSphere(ep.position, ep.radius * 0.45f, Color{ 255, 235, 235, 220 });
     }
 
     // Pontes de luz temporárias (translúcidas)

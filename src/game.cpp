@@ -4,24 +4,112 @@
 #include <algorithm>
 #include <cmath>
 
+static bool OverlapsXZ(const BoundingBox& a, const BoundingBox& b) {
+    return (a.min.x < b.max.x && a.max.x > b.min.x) &&
+           (a.min.z < b.max.z && a.max.z > b.min.z);
+}
+
+static bool OverlapsY(const BoundingBox& a, const BoundingBox& b) {
+    return (a.min.y < b.max.y && a.max.y > b.min.y);
+}
+
+static bool HasLineOfSight(const World& world, const Vector3& from, const Vector3& to) {
+    Vector3 diff = Vector3Subtract(to, from);
+    float dist = Vector3Length(diff);
+    if (dist <= 0.05f) return true;
+    Ray ray{ from, Vector3Scale(diff, 1.0f / dist) };
+    for (const auto& block : world.blocks) {
+        if (block.kind == BlockKind::Portal || block.kind == BlockKind::Floor) continue;
+        RayCollision hit = GetRayCollisionBox(ray, block.GetBounds());
+        if (hit.hit && hit.distance >= 0.0f && hit.distance < dist - 0.35f) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool MoveEnemyWithCollision(Enemy& e, const World& world, float dx, float dz) {
+    bool blocked = false;
+    e.position.x += dx;
+    BoundingBox eb = e.GetBounds();
+    for (const auto& block : world.blocks) {
+        if (block.kind == BlockKind::Portal || block.kind == BlockKind::Floor) continue;
+        BoundingBox bb = block.GetBounds();
+        if (OverlapsXZ(eb, bb) && OverlapsY(eb, bb)) {
+            e.position.x = (dx > 0.0f) ? (bb.min.x - e.radius) : (bb.max.x + e.radius);
+            blocked = true;
+            eb = e.GetBounds();
+        }
+    }
+
+    e.position.z += dz;
+    eb = e.GetBounds();
+    for (const auto& block : world.blocks) {
+        if (block.kind == BlockKind::Portal || block.kind == BlockKind::Floor) continue;
+        BoundingBox bb = block.GetBounds();
+        if (OverlapsXZ(eb, bb) && OverlapsY(eb, bb)) {
+            e.position.z = (dz > 0.0f) ? (bb.min.z - e.radius) : (bb.max.z + e.radius);
+            blocked = true;
+            eb = e.GetBounds();
+        }
+    }
+
+    return blocked;
+}
+
+BoundingBox Enemy::GetBounds() const {
+    return BoundingBox{
+        { position.x - radius, position.y,          position.z - radius },
+        { position.x + radius, position.y + height, position.z + radius }
+    };
+}
+
 void ExtractionState::ShowMessage(const char* msg, float duration) {
     statusMessage = msg;
     statusTimer = duration;
 }
 
-void ExtractionState::SpawnEnemy(const Vector3& a, const Vector3& b, float hp) {
+void ExtractionState::SpawnEnemy(EnemyKind kind, const Vector3& a, const Vector3& b) {
     Enemy e{};
+    e.kind = kind;
     e.position = a;
     e.patrolA = a;
     e.patrolB = b;
     e.goingToB = true;
-    e.hp = hp;
-    e.maxHp = hp;
+    e.strafeSign = ((enemies.size() % 2) == 0) ? 1.0f : -1.0f;
+
+    switch (kind) {
+        case EnemyKind::Sentry:
+            e.hp = e.maxHp = 65.0f;
+            e.radius = 0.55f;
+            e.height = 1.85f;
+            e.baseSpeed = 3.2f;
+            e.preferredDist = 6.5f;
+            e.rewardGold = 45;
+            break;
+        case EnemyKind::Scout:
+            e.hp = e.maxHp = 40.0f;
+            e.radius = 0.42f;
+            e.height = 1.45f;
+            e.baseSpeed = 5.4f;
+            e.preferredDist = 8.0f;
+            e.rewardGold = 60;
+            break;
+        case EnemyKind::Brute:
+            e.hp = e.maxHp = 135.0f;
+            e.radius = 0.85f;
+            e.height = 2.65f;
+            e.baseSpeed = 2.15f;
+            e.preferredDist = 5.5f;
+            e.rewardGold = 110;
+            break;
+    }
+
     enemies.push_back(e);
 }
 
-void ExtractionState::ResetRun() {
-    phase = RunPhase::Playing;
+void ExtractionState::ResetRun(bool goToPlaying) {
+    phase = goToPlaying ? RunPhase::Playing : RunPhase::Hub;
     vaults.clear();
     enemies.clear();
     enemyProjectiles.clear();
@@ -37,18 +125,33 @@ void ExtractionState::ResetRun() {
     statusMessage = "";
     statusTimer = 0.0f;
 
-    // Cofre principal (frente do bloco dourado)
-    vaults.push_back({ { 0.0f, 0.9f, -4.0f }, 300, 0.0f, 2.0f, false, true });
-    // Cofres menores nas plataformas elevadas (incentiva Ponte de Luz / Salto Gravitacional)
+    // Ilha Central: cofre principal + 2 cofres nas plataformas elevadas
+    vaults.push_back({ { 0.0f, 0.9f, -3.5f }, 300, 0.0f, 2.0f, false, true });
     vaults.push_back({ { -13.5f, 4.1f, -5.5f }, 150, 0.0f, 1.4f, false, false });
     vaults.push_back({ {  13.5f, 3.3f, -3.5f }, 150, 0.0f, 1.4f, false, false });
 
-    // Guardas/Golens iniciais em patrulha
-    SpawnEnemy({ -4.5f, 0.0f, -8.5f }, {  4.5f, 0.0f, -8.5f }, 75.0f);
-    SpawnEnemy({ -8.0f, 0.0f,  5.0f }, { -8.0f, 0.0f, -3.0f }, 55.0f);
-    SpawnEnemy({  8.0f, 0.0f, -3.0f }, {  8.0f, 0.0f,  5.0f }, 55.0f);
+    // Ilha Oeste e Ilha Leste: cofres extras de alto valor
+    vaults.push_back({ { -36.5f, 2.1f,  0.0f }, 220, 0.0f, 1.7f, false, false });
+    vaults.push_back({ {  38.0f, 2.4f, -1.0f }, 220, 0.0f, 1.7f, false, false });
 
-    ShowMessage("Roube os cofres [F] e extraia no portal azul!", 3.5f);
+    // Guardas variados nas 3 ilhas
+    SpawnEnemy(EnemyKind::Sentry, { -4.5f, 0.0f, -9.5f }, {  4.5f, 0.0f, -9.5f });
+    SpawnEnemy(EnemyKind::Scout,  { -8.5f, 0.0f,  5.5f }, { -8.5f, 0.0f, -3.5f });
+    SpawnEnemy(EnemyKind::Scout,  {  8.5f, 0.0f, -3.5f }, {  8.5f, 0.0f,  5.5f });
+
+    // Ilha Oeste
+    SpawnEnemy(EnemyKind::Brute,  { -35.0f, 0.5f, -4.5f }, { -35.0f, 0.5f, 4.5f });
+    SpawnEnemy(EnemyKind::Scout,  { -40.0f, 0.5f,  4.0f }, { -40.0f, 0.5f, -4.0f });
+
+    // Ilha Leste
+    SpawnEnemy(EnemyKind::Brute,  { 36.0f, 0.75f,  4.0f }, { 36.0f, 0.75f, -5.0f });
+    SpawnEnemy(EnemyKind::Sentry, { 40.5f, 0.75f, -4.0f }, { 40.5f, 0.75f,  2.5f });
+
+    if (goToPlaying) {
+        save.totalRuns++;
+        save.Save();
+        ShowMessage("Explore as 3 ilhas, roube os cofres [F] e extraia!", 3.5f);
+    }
 }
 
 void ExtractionState::Update(Player& player, const World& world, MagicSystem& magic, float dt) {
@@ -65,6 +168,7 @@ void ExtractionState::Update(Player& player, const World& world, MagicSystem& ma
     if (collapseTimer <= 0.0f) {
         collapseTimer = 0.0f;
         phase = RunPhase::Defeated;
+        save.Save();
         ShowMessage("O Colapso Arcano te alcancou!", 5.0f);
         return;
     }
@@ -88,11 +192,10 @@ void ExtractionState::Update(Player& player, const World& world, MagicSystem& ma
                     magic.SpawnBurst(v.position, GOLD, 16, 5.2f);
                     ShowMessage(v.isMain ? "Cofre Principal aberto! Alarme subiu!" : "Cofre aberto! +Ouro", 2.8f);
 
-                    // Reforço de guarda quando o alarme sobe
                     if (alarmLevel == 1) {
-                        SpawnEnemy({ -2.5f, 0.0f, 9.0f }, { 2.5f, 0.0f, 9.0f }, 65.0f);
+                        SpawnEnemy(EnemyKind::Scout, { -3.0f, 0.0f, 9.0f }, { 3.0f, 0.0f, 9.0f });
                     } else if (alarmLevel == 2) {
-                        SpawnEnemy({ -5.5f, 0.0f, -11.5f }, { 5.5f, 0.0f, -11.5f }, 80.0f);
+                        SpawnEnemy(EnemyKind::Brute, { -4.5f, 0.0f, -11.5f }, { 4.5f, 0.0f, -11.5f });
                     }
                 }
             } else {
@@ -105,7 +208,8 @@ void ExtractionState::Update(Player& player, const World& world, MagicSystem& ma
         }
     }
 
-    // 2) Colisão dos projéteis do jogador com inimigos
+    // 2) Colisão dos projéteis do jogador com inimigos (com multiplicador de upgrade de dano)
+    const float dmgMult = save.GetDamageMultiplier();
     for (auto pit = magic.projectiles.begin(); pit != magic.projectiles.end();) {
         bool hitEnemy = false;
         for (auto& e : enemies) {
@@ -113,12 +217,13 @@ void ExtractionState::Update(Player& player, const World& world, MagicSystem& ma
             Vector3 enemyCenter = Vector3Add(e.position, Vector3{ 0.0f, e.height * 0.5f, 0.0f });
             float dist = Vector3Distance(pit->position, enemyCenter);
             if (dist <= e.radius + pit->radius + 0.25f) {
-                e.hp -= pit->damage;
+                e.hp -= pit->damage * dmgMult;
                 e.hitFlashTimer = 0.12f;
                 magic.SpawnBurst(pit->position, pit->color, 7, 4.0f);
                 if (e.hp <= 0.0f) {
                     e.alive = false;
                     enemiesDefeated++;
+                    save.totalKills++;
                     bagGold += e.rewardGold;
                     magic.SpawnBurst(enemyCenter, Color{ 255, 195, 80, 255 }, 16, 5.5f);
                 }
@@ -133,7 +238,7 @@ void ExtractionState::Update(Player& player, const World& world, MagicSystem& ma
         }
     }
 
-    // 3) Empurrão de inimigos por ondas de choque gravitacionais
+    // 3) Empurrão de inimigos por ondas de choque gravitacionais (com colisão AABB)
     for (const auto& wave : magic.shockwaves) {
         if (wave.lifetime > wave.maxLifetime - 0.08f) {
             for (auto& e : enemies) {
@@ -142,78 +247,112 @@ void ExtractionState::Update(Player& player, const World& world, MagicSystem& ma
                 diff.y = 0.0f;
                 float dist = Vector3Length(diff);
                 if (dist > 0.01f && dist < wave.maxRadius) {
-                    Vector3 push = Vector3Scale(diff, 1.0f / dist);
-                    e.position = Vector3Add(e.position, Vector3Scale(push, 4.5f * dt * 10.0f));
+                    float resist = (e.kind == EnemyKind::Brute) ? 0.35f : 1.0f;
+                    Vector3 push = Vector3Scale(diff, (4.5f * resist * dt * 10.0f) / dist);
+                    MoveEnemyWithCollision(e, world, push.x, push.z);
                     e.hitFlashTimer = 0.12f;
                 }
             }
         }
     }
 
-    // 4) IA simples dos inimigos (patrulha / perseguição / ataque)
-    const float detectRange = 11.0f + alarmLevel * 3.0f;
+    // 4) IA aprimorada dos inimigos (colisão AABB, strafing, desvio de obstáculo e linha de visão)
+    const float detectRange = 13.0f + alarmLevel * 3.0f;
     for (auto& e : enemies) {
         if (!e.alive) continue;
         e.hitFlashTimer = std::max(0.0f, e.hitFlashTimer - dt);
         e.attackCooldown = std::max(0.0f, e.attackCooldown - dt);
+        e.strafeTimer -= dt;
+        if (e.strafeTimer <= 0.0f) {
+            e.strafeSign = -e.strafeSign;
+            e.strafeTimer = (e.kind == EnemyKind::Scout) ? 1.4f : 2.6f;
+        }
 
         Vector3 toPlayer = Vector3Subtract(player.position, e.position);
+        float verticalDiff = std::fabs(toPlayer.y);
         toPlayer.y = 0.0f;
         float distToPlayer = Vector3Length(toPlayer);
 
-        if (distToPlayer <= detectRange) {
+        if (distToPlayer <= detectRange && verticalDiff < 5.0f) {
             Vector3 dir = (distToPlayer > 0.01f) ? Vector3Scale(toPlayer, 1.0f / distToPlayer) : Vector3{ 0.0f, 0.0f, 1.0f };
-            if (distToPlayer > 4.5f) {
-                float speed = 3.2f + alarmLevel * 0.45f;
-                e.position.x += dir.x * speed * dt;
-                e.position.z += dir.z * speed * dt;
+            Vector3 side{ -dir.z * e.strafeSign, 0.0f, dir.x * e.strafeSign };
+            float speed = e.baseSpeed + alarmLevel * 0.4f;
+
+            Vector3 moveVec{ 0.0f, 0.0f, 0.0f };
+            if (distToPlayer > e.preferredDist + 1.0f) {
+                moveVec = Vector3Add(moveVec, dir);
+            } else if (distToPlayer < e.preferredDist - 2.0f && e.kind != EnemyKind::Brute) {
+                moveVec = Vector3Subtract(moveVec, Vector3Scale(dir, 0.7f));
             }
-            if (e.attackCooldown <= 0.0f && distToPlayer <= detectRange) {
-                e.attackCooldown = std::max(1.1f, 2.0f - alarmLevel * 0.25f);
-                Vector3 spawnPos = Vector3Add(e.position, Vector3{ 0.0f, 1.25f, 0.0f });
-                Vector3 targetPos = Vector3Add(player.position, Vector3{ 0.0f, 1.0f, 0.0f });
+            // Strafing mais intenso para Batedores
+            float strafeWeight = (e.kind == EnemyKind::Scout) ? 1.0f : 0.45f;
+            moveVec = Vector3Add(moveVec, Vector3Scale(side, strafeWeight));
+
+            if (Vector3LengthSqr(moveVec) > 0.0001f) {
+                moveVec = Vector3Scale(Vector3Normalize(moveVec), speed * dt);
+                if (MoveEnemyWithCollision(e, world, moveVec.x, moveVec.z)) {
+                    // Se bateu em um obstáculo, tenta contornar lateralmente
+                    MoveEnemyWithCollision(e, world, side.x * speed * dt, side.z * speed * dt);
+                }
+            }
+
+            // Só atira se tiver linha de visão limpa
+            Vector3 spawnPos = Vector3Add(e.position, Vector3{ 0.0f, e.height * 0.68f, 0.0f });
+            Vector3 targetPos = Vector3Add(player.position, Vector3{ 0.0f, 1.05f, 0.0f });
+            if (e.attackCooldown <= 0.0f && HasLineOfSight(world, spawnPos, targetPos)) {
                 Vector3 shotDir = Vector3Normalize(Vector3Subtract(targetPos, spawnPos));
-                enemyProjectiles.push_back(EnemyProjectile{
-                    spawnPos,
-                    Vector3Scale(shotDir, 15.0f),
-                    0.24f,
-                    12.0f + alarmLevel * 2.0f,
-                    3.2f
-                });
+                if (e.kind == EnemyKind::Scout) {
+                    e.attackCooldown = std::max(0.7f, 1.25f - alarmLevel * 0.12f);
+                    enemyProjectiles.push_back({ spawnPos, Vector3Scale(shotDir, 19.5f), 0.18f, 9.0f, 2.8f, { 255, 165, 55, 255 } });
+                } else if (e.kind == EnemyKind::Brute) {
+                    e.attackCooldown = std::max(1.8f, 2.6f - alarmLevel * 0.2f);
+                    const float angles[3] = { -0.18f, 0.0f, 0.18f };
+                    for (float a : angles) {
+                        float cs = std::cos(a);
+                        float sn = std::sin(a);
+                        Vector3 spread{ shotDir.x * cs - shotDir.z * sn, shotDir.y, shotDir.x * sn + shotDir.z * cs };
+                        enemyProjectiles.push_back({ spawnPos, Vector3Scale(spread, 13.5f), 0.30f, 16.0f, 3.2f, { 215, 40, 120, 255 } });
+                    }
+                } else {
+                    e.attackCooldown = std::max(1.1f, 1.9f - alarmLevel * 0.2f);
+                    enemyProjectiles.push_back({ spawnPos, Vector3Scale(shotDir, 15.5f), 0.24f, 12.0f + alarmLevel * 2.0f, 3.2f, { 255, 58, 88, 255 } });
+                }
             }
         } else {
             Vector3 target = e.goingToB ? e.patrolB : e.patrolA;
             Vector3 toTarget = Vector3Subtract(target, e.position);
             toTarget.y = 0.0f;
             float dist = Vector3Length(toTarget);
-            if (dist < 0.4f) {
+            if (dist < 0.45f) {
                 e.goingToB = !e.goingToB;
             } else {
                 Vector3 dir = Vector3Scale(toTarget, 1.0f / dist);
-                e.position.x += dir.x * 2.2f * dt;
-                e.position.z += dir.z * 2.2f * dt;
+                if (MoveEnemyWithCollision(e, world, dir.x * (e.baseSpeed * 0.65f) * dt, dir.z * (e.baseSpeed * 0.65f) * dt)) {
+                    e.goingToB = !e.goingToB;
+                }
             }
         }
-
-        // Mantém inimigo dentro da arena
-        const float limit = world.arenaHalfExtent - e.radius;
-        e.position.x = std::clamp(e.position.x, -limit, limit);
-        e.position.z = std::clamp(e.position.z, -limit, limit);
     }
 
-    // 5) Projéteis inimigos
+    // 5) Projéteis inimigos (colidem com paredes e com o jogador)
     Vector3 playerCenter = Vector3Add(player.position, Vector3{ 0.0f, Player::kHeight * 0.5f, 0.0f });
     for (auto it = enemyProjectiles.begin(); it != enemyProjectiles.end();) {
         it->lifetime -= dt;
+        Vector3 prevPos = it->position;
         it->position = Vector3Add(it->position, Vector3Scale(it->velocity, dt));
 
         bool remove = (it->lifetime <= 0.0f);
-        if (!remove && Vector3Distance(it->position, playerCenter) <= Player::kRadius + it->radius + 0.2f) {
+        if (!remove && !HasLineOfSight(world, prevPos, it->position)) {
+            magic.SpawnBurst(it->position, it->color, 4, 2.5f);
+            remove = true;
+        }
+        if (!remove && Vector3Distance(it->position, playerCenter) <= Player::kRadius + it->radius + 0.18f) {
             player.hp = std::max(0.0f, player.hp - it->damage);
-            magic.SpawnBurst(it->position, Color{ 255, 65, 85, 255 }, 6, 3.5f);
+            magic.SpawnBurst(it->position, it->color, 6, 3.5f);
             remove = true;
             if (player.hp <= 0.0f) {
                 phase = RunPhase::Defeated;
+                save.Save();
                 ShowMessage("Voce foi derrotado e perdeu o saque da run!", 5.0f);
             }
         }
@@ -233,9 +372,11 @@ void ExtractionState::Update(Player& player, const World& world, MagicSystem& ma
         extractProgress += dt / extractDuration;
         if (extractProgress >= 1.0f) {
             extractProgress = 1.0f;
-            totalBankGold += bagGold;
+            save.bankGold += bagGold;
+            save.totalExtractions++;
+            save.Save();
             phase = RunPhase::Extracted;
-            ShowMessage("Extracao concluida! Saque salvo.", 5.0f);
+            ShowMessage("Extracao concluida! Saque salvo no disco.", 5.0f);
         }
     } else {
         extractProgress = std::max(0.0f, extractProgress - dt * 0.6f);

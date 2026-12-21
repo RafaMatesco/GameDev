@@ -35,6 +35,7 @@ add_executable(${PROJECT_NAME}
     src/renderer.cpp
     src/magic.cpp
     src/game.cpp
+    src/save.cpp
 )
 
 target_include_directories(${PROJECT_NAME} PRIVATE

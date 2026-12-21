@@ -7,3 +7,4 @@ out/
 *.obj
 *.o
 CMakeUserPresets.json
+save.dat

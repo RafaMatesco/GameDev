@@ -11,11 +11,19 @@ BoundingBox WorldBlock::GetBounds() const {
 
 World World::CreateTestArena() {
     World world;
-    world.arenaHalfExtent = 20.0f;
-    world.blocks.reserve(16);
+    world.arenaHalfExtent = 48.0f;
+    world.blocks.reserve(40);
 
-    // Chão principal da ilha flutuante
-    world.blocks.push_back({ { 0.0f, -0.5f, 0.0f }, { 40.0f, 1.0f, 40.0f }, { 216, 224, 232, 255 }, BlockKind::Floor });
+    const Color floorMain{ 216, 224, 232, 255 };
+    const Color floorWest{ 204, 222, 212, 255 };
+    const Color floorEast{ 226, 216, 206, 255 };
+    const Color bridgeColor{ 188, 198, 212, 255 };
+    const Color pillarColor{ 148, 166, 188, 255 };
+    const Color wallColor{ 176, 188, 202, 255 };
+    const Color platColor{ 132, 178, 152, 255 };
+
+    // === ILHA CENTRAL ===
+    world.blocks.push_back({ { 0.0f, -0.5f, 0.0f }, { 40.0f, 1.0f, 40.0f }, floorMain, BlockKind::Floor });
 
     // Cofre central (placeholder)
     world.blocks.push_back({ { 0.0f, 1.5f, -6.0f }, { 3.6f, 3.0f, 3.6f }, { 232, 178, 72, 255 }, BlockKind::Vault });
@@ -24,27 +32,45 @@ World World::CreateTestArena() {
     world.blocks.push_back({ { 0.0f, 0.1f, 14.0f }, { 4.4f, 0.2f, 4.4f }, { 82, 200, 230, 255 }, BlockKind::Portal });
 
     // Pilares principais
-    const Color pillarColor{ 148, 166, 188, 255 };
     world.blocks.push_back({ { -10.0f, 2.5f, -10.0f }, { 2.2f, 5.0f, 2.2f }, pillarColor, BlockKind::Solid });
     world.blocks.push_back({ {  10.0f, 2.5f, -10.0f }, { 2.2f, 5.0f, 2.2f }, pillarColor, BlockKind::Solid });
     world.blocks.push_back({ { -10.0f, 2.5f,  10.0f }, { 2.2f, 5.0f, 2.2f }, pillarColor, BlockKind::Solid });
     world.blocks.push_back({ {  10.0f, 2.5f,  10.0f }, { 2.2f, 5.0f, 2.2f }, pillarColor, BlockKind::Solid });
 
     // Muros baixos para cobertura e teste de câmera 3P
-    const Color wallColor{ 176, 188, 202, 255 };
     world.blocks.push_back({ { -6.5f, 1.4f, 2.0f }, { 1.0f, 2.8f, 6.0f }, wallColor, BlockKind::Solid });
     world.blocks.push_back({ {  6.5f, 1.4f, 2.0f }, { 1.0f, 2.8f, 6.0f }, wallColor, BlockKind::Solid });
     world.blocks.push_back({ {  0.0f, 1.8f, -14.0f }, { 10.0f, 3.6f, 1.2f }, wallColor, BlockKind::Solid });
 
-    // Degraus e plataforma elevada para testar pulo + colisão vertical
-    const Color platColor{ 132, 178, 152, 255 };
+    // Degraus e plataformas elevadas da ilha central
     world.blocks.push_back({ { -13.5f, 0.5f, 2.0f }, { 3.0f, 1.0f, 3.0f }, platColor, BlockKind::Platform });
     world.blocks.push_back({ { -13.5f, 1.1f, -1.5f }, { 3.0f, 2.2f, 3.0f }, platColor, BlockKind::Platform });
     world.blocks.push_back({ { -13.5f, 1.7f, -5.5f }, { 4.2f, 3.4f, 4.2f }, platColor, BlockKind::Platform });
 
-    // Segunda plataforma do lado direito
     world.blocks.push_back({ { 13.5f, 0.6f, 1.0f }, { 3.2f, 1.2f, 4.0f }, platColor, BlockKind::Platform });
     world.blocks.push_back({ { 13.5f, 1.3f, -3.5f }, { 3.8f, 2.6f, 4.0f }, platColor, BlockKind::Platform });
+
+    // === PONTE OESTE (com pequeno vão no meio para usar pulo ou Ponte de Luz) ===
+    world.blocks.push_back({ { -22.5f, -0.35f, 0.0f }, { 5.0f, 0.7f, 4.2f }, bridgeColor, BlockKind::Platform });
+    world.blocks.push_back({ { -28.0f,  0.15f, 0.0f }, { 3.6f, 0.7f, 3.6f }, bridgeColor, BlockKind::Platform });
+
+    // === ILHA OESTE (Jardim Flutuante) ===
+    world.blocks.push_back({ { -38.0f, 0.0f, 0.0f }, { 16.0f, 1.0f, 20.0f }, floorWest, BlockKind::Floor });
+    world.blocks.push_back({ { -38.0f, 2.2f, -6.5f }, { 2.0f, 3.4f, 2.0f }, pillarColor, BlockKind::Solid });
+    world.blocks.push_back({ { -38.0f, 2.2f,  6.5f }, { 2.0f, 3.4f, 2.0f }, pillarColor, BlockKind::Solid });
+    world.blocks.push_back({ { -42.5f, 1.6f,  0.0f }, { 1.4f, 2.2f, 8.0f }, wallColor, BlockKind::Solid });
+    world.blocks.push_back({ { -36.5f, 1.0f,  0.0f }, { 3.4f, 1.0f, 3.4f }, platColor, BlockKind::Platform });
+
+    // === PONTE LESTE ===
+    world.blocks.push_back({ { 22.5f, -0.35f, -1.0f }, { 5.0f, 0.7f, 4.2f }, bridgeColor, BlockKind::Platform });
+    world.blocks.push_back({ { 28.0f,  0.25f, -1.0f }, { 3.6f, 0.7f, 3.6f }, bridgeColor, BlockKind::Platform });
+
+    // === ILHA LESTE (Torre / Forja Flutuante) ===
+    world.blocks.push_back({ { 38.0f, 0.25f, -1.0f }, { 16.0f, 1.0f, 20.0f }, floorEast, BlockKind::Floor });
+    world.blocks.push_back({ { 35.0f, 2.4f, -6.5f }, { 2.2f, 3.8f, 2.2f }, pillarColor, BlockKind::Solid });
+    world.blocks.push_back({ { 41.0f, 2.4f,  4.5f }, { 2.2f, 3.8f, 2.2f }, pillarColor, BlockKind::Solid });
+    world.blocks.push_back({ { 42.5f, 1.9f, -4.5f }, { 1.4f, 2.4f, 7.0f }, wallColor, BlockKind::Solid });
+    world.blocks.push_back({ { 38.0f, 1.25f, -1.0f }, { 4.2f, 1.0f, 4.2f }, platColor, BlockKind::Platform });
 
     return world;
 }
