@@ -18,7 +18,8 @@
 enum class HubStation {
     None,
     Stash,
-    Forge
+    Forge,
+    Alchemy
 };
 
 static void ApplyUpgradesToPlayer(Player& player, const SaveData& save) {

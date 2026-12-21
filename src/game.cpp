@@ -126,6 +126,7 @@ void ExtractionState::ResetRun(bool goToPlaying) {
     openVaultIndex = -1;
     inventoryOpen = false;
     backpack.Clear();
+    backpack.maxSlots = save.GetBackpackMaxSlots();
     statusMessage = "";
     statusTimer = 0.0f;
 

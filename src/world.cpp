@@ -99,8 +99,14 @@ World World::CreateHubIsland() {
     // Estação: Baú Permanente (esquerda)
     world.blocks.push_back({ { -6.0f, 0.65f, -3.0f }, { 2.2f, 1.3f, 1.6f }, { 232, 178, 72, 255 }, BlockKind::Vault });
 
+    // Estação: Alquimia (esquerda-frente)
+    world.blocks.push_back({ { -6.0f, 0.65f,  4.5f }, { 2.0f, 1.3f, 2.0f }, { 82, 188, 128, 255 }, BlockKind::Solid });
+
     // Estação: Forja / Altar de Upgrades (direita)
     world.blocks.push_back({ { 6.0f, 0.85f, -3.0f }, { 2.2f, 1.7f, 2.2f }, { 138, 92, 208, 255 }, BlockKind::Solid });
+
+    // Boneco de Treino (direita-frente)
+    world.blocks.push_back({ { 6.0f, 0.95f,  4.5f }, { 1.0f, 1.9f, 1.0f }, { 210, 145, 95, 255 }, BlockKind::Solid });
 
     // Estação: Portal de Contrato (frente)
     world.blocks.push_back({ { 0.0f, 0.1f, -8.5f }, { 4.4f, 0.2f, 4.4f }, { 82, 200, 230, 255 }, BlockKind::Portal });

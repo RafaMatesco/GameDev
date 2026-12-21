@@ -10,9 +10,10 @@ struct SaveData {
     int totalKills = 0;
 
     // Níveis de upgrade permanentes comprados no Hub
-    int hpLevel = 0;     // +20 HP máx por nível
-    int manaLevel = 0;   // +20 Mana máx por nível
-    int damageLevel = 0; // +20% dano por nível
+    int hpLevel = 0;       // +20 HP máx por nível
+    int manaLevel = 0;     // +20 Mana máx por nível
+    int damageLevel = 0;   // +20% dano por nível
+    int backpackLevel = 0; // +4 slots na mochila por nível
 
     // Baú permanente (itens extraídos) e runa equipada
     std::vector<ItemInstance> stashItems;
@@ -23,6 +24,9 @@ struct SaveData {
     float GetMaxMana() const;
     float GetDamageMultiplier() const;
     float GetSpeedMultiplier() const;
+    int GetBackpackMaxSlots() const;
+    int CountStashItem(int itemId) const;
+    bool ConsumeStashItem(int itemId, int quantity = 1);
     void AddToStash(int itemId, int quantity = 1);
     bool SellFromStash(int index);
 
