@@ -3,6 +3,7 @@
 #include "raylib.h"
 #include "game.h"
 #include "magic.h"
+#include "net.h"
 #include "player.h"
 #include "world.h"
 
@@ -11,7 +12,9 @@ public:
     void Init();
     void Shutdown();
 
-    void DrawScene(const World& world, const Player& player, const MagicSystem& magic, const ExtractionState& game, const Camera3D& camera, bool drawPlayerModel);
+    void DrawScene(const World& world, const Player& player, const MagicSystem& magic, const ExtractionState& game,
+                   const Camera3D& camera, bool drawPlayerModel,
+                   const std::unordered_map<uint32_t, RemotePlayer>* remotePlayers = nullptr, bool isHub = false);
 
 private:
     Shader toonShader_{};

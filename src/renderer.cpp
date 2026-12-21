@@ -91,7 +91,9 @@ void Renderer::Shutdown() {
     }
 }
 
-void Renderer::DrawScene(const World& world, const Player& player, const MagicSystem& magic, const ExtractionState& game, const Camera3D& camera, bool drawPlayerModel) {
+void Renderer::DrawScene(const World& world, const Player& player, const MagicSystem& magic, const ExtractionState& game,
+                         const Camera3D& camera, bool drawPlayerModel,
+                         const std::unordered_map<uint32_t, RemotePlayer>* remotePlayers, bool isHub) {
     if (shaderReady_) {
         float viewValues[3] = { camera.position.x, camera.position.y, camera.position.z };
         SetShaderValue(toonShader_, viewPosLoc_, viewValues, SHADER_UNIFORM_VEC3);
@@ -158,8 +160,35 @@ void Renderer::DrawScene(const World& world, const Player& player, const MagicSy
         DrawSphere(Vector3Add(bodyCenter, Vector3{ 0.0f, 0.72f, 0.0f }), 0.28f, Color{ 245, 220, 195, 255 });
     }
 
+    // Jogadores remotos (ENet multiplayer)
+    if (remotePlayers) {
+        for (const auto& [id, rp] : *remotePlayers) {
+            if (rp.isHub != isHub) continue;
+            Color robeColor = (rp.activeClass == ClassType::FireMage)
+                ? Color{ 230, 118, 66, 255 }
+                : Color{ 148, 98, 228, 255 };
+            Vector3 bodyCenter = Vector3Add(rp.position, Vector3{ 0.0f, 0.85f, 0.0f });
+            DrawCapsule(
+                Vector3Add(rp.position, Vector3{ 0.0f, 0.35f, 0.0f }),
+                Vector3Add(rp.position, Vector3{ 0.0f, 1.35f, 0.0f }),
+                Player::kRadius,
+                10,
+                6,
+                robeColor
+            );
+            DrawSphere(Vector3Add(bodyCenter, Vector3{ 0.0f, 0.72f, 0.0f }), 0.28f, Color{ 245, 220, 195, 255 });
+        }
+    }
+
     if (shaderReady_) {
         EndShaderMode();
+    }
+
+    if (remotePlayers) {
+        for (const auto& [id, rp] : *remotePlayers) {
+            if (rp.isHub != isHub) continue;
+            DrawSphere(Vector3Add(rp.position, Vector3{ 0.0f, 2.2f, 0.0f }), 0.14f, Color{ 95, 240, 190, 255 });
+        }
     }
 
     // Anel luminoso do portal de extração

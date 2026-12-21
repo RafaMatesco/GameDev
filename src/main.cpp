@@ -1,16 +1,10 @@
-#if defined(_WIN32)
-#define WIN32_LEAN_AND_MEAN
-#define NOGDI
-#define NOUSER
-#endif
-#include <enet/enet.h>
-
 #include "raylib.h"
 #include "raymath.h"
 #include "camera.h"
 #include "game.h"
 #include "inventory.h"
 #include "magic.h"
+#include "net.h"
 #include "player.h"
 #include "renderer.h"
 #include "world.h"
@@ -110,13 +104,8 @@ static bool DrawItemSlot(Rectangle rect, const ItemInstance& item, const char* h
 int main() {
     std::srand(static_cast<unsigned int>(std::time(nullptr)));
 
-    const bool enetOk = (enet_initialize() == 0);
-    if (!enetOk) {
-        std::fprintf(stderr, "Aviso: falha ao inicializar ENet.\n");
-    }
-
     SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_WINDOW_RESIZABLE | FLAG_WINDOW_MAXIMIZED);
-    InitWindow(1280, 720, "Arcane Heist - Phase 4.6");
+    InitWindow(1280, 720, "Arcane Heist - Phase 5");
     {
         const int monitor = GetCurrentMonitor();
         const int monW = GetMonitorWidth(monitor);
@@ -130,12 +119,13 @@ int main() {
     SetTargetFPS(0);
     DisableCursor();
 
+    NetManager net;
     World arenaWorld = World::CreateTestArena();
     World hubWorld = World::CreateHubIsland();
     Player player{};
     MagicSystem magic{};
     ExtractionState game{};
-    ExtractionState emptyState{}; // usado para renderizar a ilha do Hub sem inimigos/cofres da run
+    ExtractionState emptyState{};
     game.save.Load();
     ResetEntireRun(player, magic, game, false);
 
@@ -151,6 +141,7 @@ int main() {
     bool showDebugHud = true;
     bool cursorEnabled = false;
     bool shouldQuit = false;
+    float netSendTimer = 0.0f;
 
     while (!WindowShouldClose() && !shouldQuit) {
         const float dt = GetFrameTime();
@@ -165,6 +156,14 @@ int main() {
         if (IsKeyPressed(KEY_F3)) {
             showDebugHud = !showDebugHud;
         }
+        if (IsKeyPressed(KEY_F5)) {
+            net.StartHost(NetManager::kDefaultPort);
+        } else if (IsKeyPressed(KEY_F6)) {
+            net.Connect("127.0.0.1", NetManager::kDefaultPort);
+        } else if (IsKeyPressed(KEY_F7)) {
+            net.Disconnect();
+        }
+
         if (IsKeyPressed(KEY_ONE)) {
             player.activeClass = ClassType::FireMage;
         } else if (IsKeyPressed(KEY_TWO)) {
@@ -256,7 +255,12 @@ int main() {
                 Vector3 aimDir = player.GetAimDirection();
 
                 if (IsMouseButtonDown(MOUSE_BUTTON_LEFT)) {
+                    float prevCd = magic.primaryCooldown;
                     magic.TryCastPrimary(player, aimDir);
+                    if (prevCd <= 0.0f && magic.primaryCooldown > 0.0f) {
+                        Vector3 spawnPos = Vector3Add(player.position, Vector3{ 0.0f, Player::kEyeHeight - 0.12f, 0.0f });
+                        net.SendSpellCast(0, spawnPos, aimDir, player.activeClass);
+                    }
                 }
                 if (!altHeld && IsKeyPressed(KEY_Q)) {
                     magic.TryCastUtility1(player, aimDir);
@@ -277,6 +281,30 @@ int main() {
             }
         }
 
+        // Atualiza rede ENet (20 Hz)
+        net.Update(dt);
+        netSendTimer += dt;
+        if (net.IsConnected() && netSendTimer >= 0.05f) {
+            netSendTimer = 0.0f;
+            net.SendLocalState(player.position, player.yaw, player.pitch, player.activeClass, isHub);
+        }
+        // Replica feitiços de outros jogadores
+        for (const auto& ev : net.ConsumeSpellEvents()) {
+            if (ev.spellKind == 0) {
+                bool isFire = (ev.activeClass == ClassType::FireMage);
+                Vector3 dir = Vector3Normalize(ev.dir);
+                Projectile p{};
+                p.position = Vector3Add(ev.origin, Vector3Scale(dir, 0.85f));
+                p.velocity = Vector3Scale(dir, isFire ? 34.0f : 20.0f);
+                p.radius = isFire ? 0.20f : 0.34f;
+                p.lifetime = 2.6f;
+                p.damage = 0.0f; // visual/relay
+                p.color = isFire ? Color{ 255, 128, 40, 255 } : Color{ 165, 92, 255, 255 };
+                p.ownerClass = ev.activeClass;
+                magic.projectiles.push_back(p);
+            }
+        }
+
         if (uiOpen && !cursorEnabled) {
             EnableCursor();
             cursorEnabled = true;
@@ -291,9 +319,9 @@ int main() {
         ClearBackground(isHub ? Color{ 165, 208, 232, 255 } : Color{ 148, 194, 236, 255 });
 
         BeginMode3D(camera);
-        renderer.DrawScene(activeWorld, player, magic, isHub ? emptyState : game, camera, viewMode == CameraModeView::ThirdPerson);
+        renderer.DrawScene(activeWorld, player, magic, isHub ? emptyState : game, camera,
+                           viewMode == CameraModeView::ThirdPerson, &net.GetRemotePlayers(), isHub);
         if (isHub) {
-            // Marcadores luminosos simples para as estações da base
             DrawCylinderWires(Vector3{ -6.0f, 1.55f, -3.0f }, 1.2f, 1.2f, 0.15f, 20, GOLD);
             DrawCylinderWires(Vector3{  6.0f, 1.95f, -3.0f }, 1.3f, 1.3f, 0.15f, 20, Color{ 185, 115, 255, 255 });
             DrawCylinderWires(Vector3{  0.0f, 0.35f, -8.5f }, 2.3f, 2.3f, 1.2f, 24, Color{ 95, 235, 255, 255 });
@@ -319,16 +347,16 @@ int main() {
                 16, 42, 18, BLACK
             );
             DrawText(isHub
-                         ? "WASD: mover | F: usar estacao (Bau/Forja/Portal) | F3: debug | Alt+Q: sair"
-                         : "LMB: atacar | Q/E: skills | F: cofre | I/Tab: mochila | F3: debug | Alt+Q: sair",
+                         ? "WASD: mover | F: usar estacao | F5: Host | F6: Join | F7: Sair da rede | Alt+Q: sair"
+                         : "LMB: atacar | Q/E: skills | F: cofre | I/Tab: mochila | F5: Host | F6: Join | Alt+Q: sair",
                      16, 68, 15, DARKGRAY);
             DrawText(
-                TextFormat("ENet: %s | Save: save.dat | Banco: %d ouro", enetOk ? "OK" : "ERRO", game.save.bankGold),
-                16, 92, 16, enetOk ? DARKGREEN : RED
+                TextFormat("ENet: %s (%d peers) | Save: save.dat | Banco: %d ouro",
+                           net.GetStatusText(), net.GetPeerCount(), game.save.bankGold),
+                16, 92, 16, net.IsConnected() ? DARKGREEN : DARKGRAY
             );
         }
 
-        // Prompt de interação no Hub
         if (isHub && !uiOpen && hubPrompt) {
             int tw = MeasureText(hubPrompt, 20);
             DrawRectangle(sw / 2 - tw / 2 - 14, sh - 140, tw + 28, 36, Color{ 20, 26, 36, 205 });
@@ -336,7 +364,6 @@ int main() {
             DrawText(hubPrompt, sw / 2 - tw / 2, sh - 131, 20, GOLD);
         }
 
-        // Overlay da Estação: Baú Permanente
         if (isHub && hubStation == HubStation::Stash) {
             const int pw = 420;
             const int ph = 420;
@@ -363,7 +390,6 @@ int main() {
             }
         }
 
-        // Overlay da Estação: Forja / Upgrades
         if (isHub && hubStation == HubStation::Forge) {
             const int pw = 540;
             const int ph = 300;
@@ -391,7 +417,6 @@ int main() {
             DrawText("[F] ou [ESC] para fechar", px + 24, py + 252, 15, LIGHTGRAY);
         }
 
-        // HUD de extração em partida
         if (game.phase == RunPhase::Playing) {
             const int mins = static_cast<int>(game.collapseTimer) / 60;
             const int secs = static_cast<int>(game.collapseTimer) % 60;
@@ -489,7 +514,6 @@ int main() {
             DrawCooldownSlot(slotStartX + (slotW + 10) * 2, slotY, slotW, slotH, "E", MagicSystem::GetUtility2Name(player.activeClass), magic.utility2Cooldown);
         }
 
-        // Tela de fim de run
         if (game.phase == RunPhase::Extracted || game.phase == RunPhase::Defeated) {
             DrawRectangle(0, 0, sw, sh, Color{ 10, 14, 22, 165 });
             const bool won = (game.phase == RunPhase::Extracted);
@@ -516,8 +540,5 @@ int main() {
 
     renderer.Shutdown();
     CloseWindow();
-    if (enetOk) {
-        enet_deinitialize();
-    }
     return 0;
 }

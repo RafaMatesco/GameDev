@@ -37,6 +37,7 @@ add_executable(${PROJECT_NAME}
     src/game.cpp
     src/save.cpp
     src/inventory.cpp
+    src/net.cpp
 )
 
 target_include_directories(${PROJECT_NAME} PRIVATE
