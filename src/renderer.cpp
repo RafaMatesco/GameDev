@@ -91,7 +91,7 @@ void Renderer::Shutdown() {
     }
 }
 
-void Renderer::DrawScene(const World& world, const Player& player, const MagicSystem& magic, const Camera3D& camera, bool drawPlayerModel) {
+void Renderer::DrawScene(const World& world, const Player& player, const MagicSystem& magic, const ExtractionState& game, const Camera3D& camera, bool drawPlayerModel) {
     if (shaderReady_) {
         float viewValues[3] = { camera.position.x, camera.position.y, camera.position.z };
         SetShaderValue(toonShader_, viewPosLoc_, viewValues, SHADER_UNIFORM_VEC3);
@@ -104,6 +104,25 @@ void Renderer::DrawScene(const World& world, const Player& player, const MagicSy
         } else {
             DrawCubeV(block.center, block.size, block.color);
         }
+    }
+
+    // Cofres interativos
+    for (const auto& v : game.vaults) {
+        float s = v.isMain ? 1.45f : 0.95f;
+        Color c = v.opened ? Color{ 105, 108, 114, 255 } : (v.isMain ? Color{ 252, 200, 58, 255 } : Color{ 238, 178, 72, 255 });
+        DrawCube(v.position, s, s * 0.85f, s * 0.85f, c);
+        if (!v.opened) {
+            DrawCubeWires(v.position, s + 0.06f, s * 0.85f + 0.06f, s * 0.85f + 0.06f, Color{ 255, 245, 180, 255 });
+        }
+    }
+
+    // Guardas / Golens
+    for (const auto& e : game.enemies) {
+        if (!e.alive) continue;
+        Color bodyColor = (e.hitFlashTimer > 0.0f) ? WHITE : Color{ 182, 62, 74, 255 };
+        Vector3 bodyCenter = Vector3Add(e.position, Vector3{ 0.0f, 0.92f, 0.0f });
+        DrawCube(bodyCenter, 0.9f, 1.35f, 0.7f, bodyColor);
+        DrawSphere(Vector3Add(e.position, Vector3{ 0.0f, 1.82f, 0.0f }), 0.34f, (e.hitFlashTimer > 0.0f) ? WHITE : Color{ 95, 38, 48, 255 });
     }
 
     if (drawPlayerModel) {
@@ -124,6 +143,27 @@ void Renderer::DrawScene(const World& world, const Player& player, const MagicSy
 
     if (shaderReady_) {
         EndShaderMode();
+    }
+
+    // Anel luminoso do portal de extração
+    if (game.playerInPortal || game.extractProgress > 0.0f) {
+        float h = 0.25f + game.extractProgress * 2.2f;
+        DrawCylinderWires(game.portalCenter, game.portalRadius, game.portalRadius, h, 24, Color{ 120, 245, 255, 255 });
+    }
+
+    // Barra de vida simples sobre inimigos feridos
+    for (const auto& e : game.enemies) {
+        if (!e.alive || e.hp >= e.maxHp) continue;
+        float ratio = e.hp / e.maxHp;
+        Vector3 barPos = Vector3Add(e.position, Vector3{ 0.0f, 2.38f, 0.0f });
+        DrawCube(barPos, 1.0f, 0.12f, 0.12f, Color{ 30, 30, 35, 255 });
+        DrawCube(Vector3Add(barPos, Vector3{ -0.5f * (1.0f - ratio), 0.0f, 0.0f }), ratio, 0.10f, 0.14f, Color{ 240, 75, 75, 255 });
+    }
+
+    // Projéteis inimigos
+    for (const auto& ep : game.enemyProjectiles) {
+        DrawSphere(ep.position, ep.radius, Color{ 255, 58, 88, 255 });
+        DrawSphere(ep.position, ep.radius * 0.45f, Color{ 255, 220, 220, 220 });
     }
 
     // Pontes de luz temporárias (translúcidas)

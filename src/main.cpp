@@ -7,6 +7,7 @@
 
 #include "raylib.h"
 #include "camera.h"
+#include "game.h"
 #include "magic.h"
 #include "player.h"
 #include "renderer.h"
@@ -25,6 +26,16 @@ static void DrawBar(int x, int y, int width, int height, float value, float maxV
     DrawText(TextFormat("%s %.0f/%.0f", label, value, maxValue), x + 8, y + 3, 14, WHITE);
 }
 
+static void DrawProgressBar(int x, int y, int width, int height, float ratio, Color fillColor, const char* label) {
+    if (ratio < 0.0f) ratio = 0.0f;
+    if (ratio > 1.0f) ratio = 1.0f;
+
+    DrawRectangle(x, y, width, height, Color{ 20, 24, 32, 210 });
+    DrawRectangle(x + 2, y + 2, static_cast<int>((width - 4) * ratio), height - 4, fillColor);
+    DrawRectangleLines(x, y, width, height, Color{ 255, 255, 255, 190 });
+    DrawText(label, x + 8, y - 20, 16, WHITE);
+}
+
 static void DrawCooldownSlot(int x, int y, int width, int height, const char* key, const char* name, float cd) {
     const bool ready = (cd <= 0.0f);
     Color bg = ready ? Color{ 32, 42, 58, 210 } : Color{ 45, 35, 35, 200 };
@@ -39,6 +50,27 @@ static void DrawCooldownSlot(int x, int y, int width, int height, const char* ke
     }
 }
 
+static void ResetEntireRun(Player& player, MagicSystem& magic, ExtractionState& game) {
+    player.position = Vector3{ 0.0f, 0.0f, 6.0f };
+    player.velocity = Vector3{ 0.0f, 0.0f, 0.0f };
+    player.yaw = 0.0f;
+    player.pitch = -0.15f;
+    player.hp = player.maxHp;
+    player.mana = player.maxMana;
+    player.grounded = true;
+    player.impulseTimer = 0.0f;
+
+    magic.projectiles.clear();
+    magic.tempPlatforms.clear();
+    magic.shockwaves.clear();
+    magic.particles.clear();
+    magic.primaryCooldown = 0.0f;
+    magic.utility1Cooldown = 0.0f;
+    magic.utility2Cooldown = 0.0f;
+
+    game.ResetRun();
+}
+
 int main() {
     const bool enetOk = (enet_initialize() == 0);
     if (!enetOk) {
@@ -46,7 +78,7 @@ int main() {
     }
 
     SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_WINDOW_RESIZABLE | FLAG_WINDOW_MAXIMIZED);
-    InitWindow(1280, 720, "Arcane Heist - Phase 2");
+    InitWindow(1280, 720, "Arcane Heist - Phase 3");
     {
         const int monitor = GetCurrentMonitor();
         const int monW = GetMonitorWidth(monitor);
@@ -63,6 +95,9 @@ int main() {
     World world = World::CreateTestArena();
     Player player{};
     MagicSystem magic{};
+    ExtractionState game{};
+    game.ResetRun();
+
     Renderer renderer;
     renderer.Init();
 
@@ -89,41 +124,51 @@ int main() {
                 : CameraModeView::FirstPerson;
         }
 
-        // Troca rápida de classe para teste
-        if (IsKeyPressed(KEY_ONE)) {
-            player.activeClass = ClassType::FireMage;
-        } else if (IsKeyPressed(KEY_TWO)) {
-            player.activeClass = ClassType::GravityWarrior;
+        if (game.phase == RunPhase::Playing) {
+            // Troca rápida de classe para teste
+            if (IsKeyPressed(KEY_ONE)) {
+                player.activeClass = ClassType::FireMage;
+            } else if (IsKeyPressed(KEY_TWO)) {
+                player.activeClass = ClassType::GravityWarrior;
+            }
+
+            player.Update(world, magic.tempPlatforms, dt);
+            Vector3 aimDir = player.GetAimDirection();
+
+            if (IsMouseButtonDown(MOUSE_BUTTON_LEFT)) {
+                magic.TryCastPrimary(player, aimDir);
+            }
+            if (!altHeld && IsKeyPressed(KEY_Q)) {
+                magic.TryCastUtility1(player, aimDir);
+            }
+            if (IsKeyPressed(KEY_E)) {
+                magic.TryCastUtility2(player, aimDir);
+            }
+
+            magic.Update(world, dt);
+            game.Update(player, world, magic, dt);
+        } else {
+            if (IsKeyPressed(KEY_R)) {
+                ResetEntireRun(player, magic, game);
+            }
         }
 
-        player.Update(world, magic.tempPlatforms, dt);
-        Vector3 aimDir = player.GetAimDirection();
-
-        if (IsMouseButtonDown(MOUSE_BUTTON_LEFT)) {
-            magic.TryCastPrimary(player, aimDir);
-        }
-        if (!altHeld && IsKeyPressed(KEY_Q)) {
-            magic.TryCastUtility1(player, aimDir);
-        }
-        if (IsKeyPressed(KEY_E)) {
-            magic.TryCastUtility2(player, aimDir);
-        }
-
-        magic.Update(world, dt);
         Camera3D camera = BuildPlayerCamera(player, world, viewMode);
 
         BeginDrawing();
         ClearBackground(Color{ 148, 194, 236, 255 });
 
         BeginMode3D(camera);
-        renderer.DrawScene(world, player, magic, camera, viewMode == CameraModeView::ThirdPerson);
+        renderer.DrawScene(world, player, magic, game, camera, viewMode == CameraModeView::ThirdPerson);
         EndMode3D();
 
         const int sw = GetScreenWidth();
         const int sh = GetScreenHeight();
 
         // Mira simples no centro
-        DrawCircle(sw / 2, sh / 2, 3.0f, Color{ 255, 255, 255, 220 });
+        if (game.phase == RunPhase::Playing) {
+            DrawCircle(sw / 2, sh / 2, 3.0f, Color{ 255, 255, 255, 220 });
+        }
 
         // FPS sempre visível
         DrawText(TextFormat("FPS: %d", GetFPS()), 16, 16, 20, DARKBLUE);
@@ -136,11 +181,37 @@ int main() {
                            MagicSystem::GetClassName(player.activeClass)),
                 16, 42, 18, BLACK
             );
-            DrawText("LMB: atacar | Q/E: habilidades | F3: debug HUD | F11: tela cheia | Alt+Q: sair", 16, 68, 16, DARKGRAY);
+            DrawText("LMB: atacar | Q/E: habilidades | F: abrir cofre | F3: debug HUD | F11: tela cheia | Alt+Q: sair", 16, 68, 16, DARKGRAY);
             DrawText(
                 TextFormat("ENet: %s", enetOk ? "OK" : "ERRO"),
                 16, 92, 16, enetOk ? DARKGREEN : RED
             );
+        }
+
+        // HUD de extração no topo direito
+        const int mins = static_cast<int>(game.collapseTimer) / 60;
+        const int secs = static_cast<int>(game.collapseTimer) % 60;
+        Color timerColor = (game.collapseTimer < 25.0f) ? Color{ 220, 45, 45, 255 } : Color{ 25, 35, 50, 255 };
+        DrawRectangle(sw - 246, 14, 230, 86, Color{ 255, 255, 255, 190 });
+        DrawRectangleLines(sw - 246, 14, 230, 86, Color{ 40, 55, 80, 200 });
+        DrawText(TextFormat("Colapso: %02d:%02d", mins, secs), sw - 234, 22, 18, timerColor);
+        DrawText(TextFormat("Alarme: %d / 3", game.alarmLevel), sw - 234, 46, 16, (game.alarmLevel >= 2) ? MAROON : DARKGRAY);
+        DrawText(TextFormat("Mochila: %d ouro | Banco: %d", game.bagGold, game.totalBankGold), sw - 234, 70, 14, Color{ 140, 95, 15, 255 });
+
+        // Mensagem de status temporária
+        if (game.statusTimer > 0.0f && game.phase == RunPhase::Playing) {
+            int msgW = MeasureText(game.statusMessage, 20);
+            DrawRectangle(sw / 2 - msgW / 2 - 14, 22, msgW + 28, 34, Color{ 20, 26, 36, 185 });
+            DrawText(game.statusMessage, sw / 2 - msgW / 2, 29, 20, Color{ 255, 238, 170, 255 });
+        }
+
+        // Barras de interação (cofre / extração)
+        if (game.phase == RunPhase::Playing) {
+            if (game.nearClosedVault) {
+                DrawProgressBar(sw / 2 - 130, sh - 130, 260, 18, game.activeVaultProgress, GOLD, "Segure [F] para abrir o cofre");
+            } else if (game.playerInPortal || game.extractProgress > 0.0f) {
+                DrawProgressBar(sw / 2 - 130, sh - 130, 260, 18, game.extractProgress, Color{ 70, 220, 250, 255 }, "Extraindo... permaneca no portal!");
+            }
         }
 
         // HUD inferior (vida, mana e cooldowns)
@@ -156,6 +227,26 @@ int main() {
         DrawCooldownSlot(slotStartX, slotY, slotW, slotH, "LMB", MagicSystem::GetPrimaryName(player.activeClass), magic.primaryCooldown);
         DrawCooldownSlot(slotStartX + slotW + 10, slotY, slotW, slotH, "Q", MagicSystem::GetUtility1Name(player.activeClass), magic.utility1Cooldown);
         DrawCooldownSlot(slotStartX + (slotW + 10) * 2, slotY, slotW, slotH, "E", MagicSystem::GetUtility2Name(player.activeClass), magic.utility2Cooldown);
+
+        // Tela de fim de run
+        if (game.phase != RunPhase::Playing) {
+            DrawRectangle(0, 0, sw, sh, Color{ 10, 14, 22, 165 });
+            const bool won = (game.phase == RunPhase::Extracted);
+            const char* title = won ? "EXTRAIDO!" : "DERROTADO";
+            Color titleColor = won ? Color{ 90, 235, 195, 255 } : Color{ 255, 90, 95, 255 };
+            int tw = MeasureText(title, 48);
+            DrawText(title, sw / 2 - tw / 2, sh / 2 - 70, 48, titleColor);
+
+            const char* summary = won
+                ? TextFormat("Saque extraido: %d ouro | Guardas derrotados: %d", game.bagGold, game.enemiesDefeated)
+                : TextFormat("Saque perdido: %d ouro | Guardas derrotados: %d", game.bagGold, game.enemiesDefeated);
+            int swText = MeasureText(summary, 22);
+            DrawText(summary, sw / 2 - swText / 2, sh / 2 - 10, 22, WHITE);
+
+            const char* retry = "Pressione [R] para nova run  |  Alt+Q para sair";
+            int rw = MeasureText(retry, 20);
+            DrawText(retry, sw / 2 - rw / 2, sh / 2 + 34, 20, GOLD);
+        }
 
         EndDrawing();
     }
