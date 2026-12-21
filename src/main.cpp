@@ -263,7 +263,7 @@ int main() {
                     if (prevCd <= 0.0f && magic.primaryCooldown > 0.0f) {
                         audio.PlayCast(player.activeClass);
                         Vector3 spawnPos = Vector3Add(player.position, Vector3{ 0.0f, Player::kEyeHeight - 0.12f, 0.0f });
-                        net.SendSpellCast(0, spawnPos, aimDir, player.activeClass);
+                        net.SendSpellCast(0, spawnPos, aimDir, player.activeClass, isHub);
                     }
                 }
                 if (!altHeld && IsKeyPressed(KEY_Q)) {
@@ -292,8 +292,9 @@ int main() {
             netSendTimer = 0.0f;
             net.SendLocalState(player.position, player.yaw, player.pitch, player.activeClass, isHub);
         }
-        // Replica feitiços de outros jogadores
+        // Replica feitiços apenas de jogadores no mesmo mapa (Hub vs Ilhas)
         for (const auto& ev : net.ConsumeSpellEvents()) {
+            if (ev.isHub != isHub) continue;
             if (ev.spellKind == 0) {
                 bool isFire = (ev.activeClass == ClassType::FireMage);
                 Vector3 dir = Vector3Normalize(ev.dir);

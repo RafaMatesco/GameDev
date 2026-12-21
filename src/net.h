@@ -29,6 +29,7 @@ struct RemoteSpellEvent {
     Vector3 origin{};
     Vector3 dir{};
     ClassType activeClass = ClassType::FireMage;
+    bool isHub = true;
 };
 
 class NetManager {
@@ -45,7 +46,7 @@ public:
 
     void Update(float dt);
     void SendLocalState(const Vector3& pos, float yaw, float pitch, ClassType activeClass, bool isHub);
-    void SendSpellCast(uint8_t spellKind, const Vector3& origin, const Vector3& dir, ClassType activeClass);
+    void SendSpellCast(uint8_t spellKind, const Vector3& origin, const Vector3& dir, ClassType activeClass, bool isHub);
 
     NetRole GetRole() const { return role_; }
     bool IsConnected() const { return role_ != NetRole::Offline; }

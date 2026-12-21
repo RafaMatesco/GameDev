@@ -38,6 +38,7 @@ struct PacketSpellCast {
     uint32_t senderId = 0;
     uint8_t spellKind = 0;
     uint8_t classType = 0;
+    uint8_t isHub = 1;
     float ox = 0.0f, oy = 0.0f, oz = 0.0f;
     float dx = 0.0f, dy = 0.0f, dz = 0.0f;
 };
@@ -152,13 +153,14 @@ void NetManager::SendLocalState(const Vector3& pos, float yaw, float pitch, Clas
     }
 }
 
-void NetManager::SendSpellCast(uint8_t spellKind, const Vector3& origin, const Vector3& dir, ClassType activeClass) {
+void NetManager::SendSpellCast(uint8_t spellKind, const Vector3& origin, const Vector3& dir, ClassType activeClass, bool isHub) {
     if (!host_ || role_ == NetRole::Offline) return;
 
     PacketSpellCast pkt{};
     pkt.senderId = localId_;
     pkt.spellKind = spellKind;
     pkt.classType = static_cast<uint8_t>(activeClass);
+    pkt.isHub = isHub ? 1 : 0;
     pkt.ox = origin.x; pkt.oy = origin.y; pkt.oz = origin.z;
     pkt.dx = dir.x; pkt.dy = dir.y; pkt.dz = dir.z;
 
@@ -245,7 +247,8 @@ void NetManager::Update(float dt) {
                                 pkt.spellKind,
                                 Vector3{ pkt.ox, pkt.oy, pkt.oz },
                                 Vector3{ pkt.dx, pkt.dy, pkt.dz },
-                                static_cast<ClassType>(pkt.classType)
+                                static_cast<ClassType>(pkt.classType),
+                                pkt.isHub != 0
                             });
                         }
                         if (role_ == NetRole::Host) {
