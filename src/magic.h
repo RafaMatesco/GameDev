@@ -8,7 +8,10 @@ struct World;
 
 enum class ClassType {
     FireMage,
-    GravityWarrior
+    GravityWarrior,
+    ShadowWarlock,
+    WindDruid,
+    SpaceSorcerer
 };
 
 struct Projectile {

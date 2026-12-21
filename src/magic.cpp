@@ -20,19 +20,47 @@ BoundingBox TempPlatform::GetBounds() const {
 }
 
 const char* MagicSystem::GetClassName(ClassType type) {
-    return (type == ClassType::FireMage) ? "Mago de Fogo" : "Guerreiro de Gravidade";
+    switch (type) {
+        case ClassType::FireMage:       return "Mago de Fogo";
+        case ClassType::GravityWarrior: return "Guerreiro de Gravidade";
+        case ClassType::ShadowWarlock:  return "Bruxo das Sombras";
+        case ClassType::WindDruid:      return "Druida do Vento";
+        case ClassType::SpaceSorcerer:  return "Feiticeiro Espacial";
+    }
+    return "Mago de Fogo";
 }
 
 const char* MagicSystem::GetPrimaryName(ClassType type) {
-    return (type == ClassType::FireMage) ? "Orbe de Fogo" : "Esfera Gravitacional";
+    switch (type) {
+        case ClassType::FireMage:       return "Orbe de Fogo";
+        case ClassType::GravityWarrior: return "Esfera Gravitacional";
+        case ClassType::ShadowWarlock:  return "Lanca Sombria";
+        case ClassType::WindDruid:      return "Lamina de Vento";
+        case ClassType::SpaceSorcerer:  return "Dardo Espacial";
+    }
+    return "Orbe de Fogo";
 }
 
 const char* MagicSystem::GetUtility1Name(ClassType type) {
-    return (type == ClassType::FireMage) ? "Dash Flamejante" : "Salto Gravitacional";
+    switch (type) {
+        case ClassType::FireMage:       return "Dash Flamejante";
+        case ClassType::GravityWarrior: return "Salto Gravitacional";
+        case ClassType::ShadowWarlock:  return "Passo das Sombras";
+        case ClassType::WindDruid:      return "Impulso de Vento";
+        case ClassType::SpaceSorcerer:  return "Blink Espacial";
+    }
+    return "Dash Flamejante";
 }
 
 const char* MagicSystem::GetUtility2Name(ClassType type) {
-    return (type == ClassType::FireMage) ? "Ponte de Luz" : "Pulso Gravitacional";
+    switch (type) {
+        case ClassType::FireMage:       return "Ponte de Luz";
+        case ClassType::GravityWarrior: return "Pulso Gravitacional";
+        case ClassType::ShadowWarlock:  return "Manto Sombrio";
+        case ClassType::WindDruid:      return "Ponte Eolica";
+        case ClassType::SpaceSorcerer:  return "Ruptura Espacial";
+    }
+    return "Ponte de Luz";
 }
 
 void MagicSystem::SpawnBurst(const Vector3& pos, Color color, int count, float speed) {
