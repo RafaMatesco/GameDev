@@ -2,6 +2,7 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOGDI
 #define NOUSER
+#include <ws2tcpip.h>
 #endif
 #include <enet/enet.h>
 
