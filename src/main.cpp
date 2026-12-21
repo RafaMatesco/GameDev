@@ -20,7 +20,8 @@ enum class HubStation {
     None,
     Stash,
     Forge,
-    Alchemy
+    Alchemy,
+    Contracts
 };
 
 enum class PausePage {
@@ -109,7 +110,9 @@ int main() {
     const char* fpsLabels[] = { "Ilimitado", "240 FPS", "144 FPS", "60 FPS" };
     int fpsPresetIndex = 0;
 
-    World arenaWorld = World::CreateTestArena();
+    World windWorld = World::CreateTestArena();
+    World solarWorld = World::CreateSolarTower();
+    World abyssWorld = World::CreateArcaneAbyss();
     World hubWorld = World::CreateHubIsland();
     Player player{};
     MagicSystem magic{};
@@ -204,7 +207,9 @@ int main() {
         }
 
         const bool isHub = (game.phase == RunPhase::Hub);
-        const World& activeWorld = isHub ? hubWorld : arenaWorld;
+        const World& activeWorld = isHub ? hubWorld
+            : (game.activeContract == ContractId::SolarTower ? solarWorld
+            : (game.activeContract == ContractId::ArcaneAbyss ? abyssWorld : windWorld));
 
         bool uiOpen = (pausePage != PausePage::None) || (game.phase == RunPhase::Extracted || game.phase == RunPhase::Defeated);
         const char* hubPrompt = nullptr;
@@ -225,10 +230,8 @@ int main() {
                         hubPrompt = "[F] Abrir Forja / Upgrades";
                         if (IsKeyPressed(KEY_F)) hubStation = HubStation::Forge;
                     } else if (dPortal <= 3.6f) {
-                        hubPrompt = "[F] Iniciar Run (Ilhas Flutuantes)";
-                        if (IsKeyPressed(KEY_F)) {
-                            ResetEntireRun(player, magic, game, true);
-                        }
+                        hubPrompt = "[F] Escolher Contrato / Mapa";
+                        if (IsKeyPressed(KEY_F)) hubStation = HubStation::Contracts;
                     }
                 }
 
@@ -568,6 +571,41 @@ int main() {
             }
         }
 
+        // Overlay: Seletor de Contratos (3 mapas acessíveis!)
+        if (isHub && hubStation == HubStation::Contracts && pausePage == PausePage::None) {
+            const float pw = 620.0f * s;
+            const float ph = 330.0f * s;
+            const float px = sw * 0.5f - pw * 0.5f;
+            const float py = sh * 0.5f - ph * 0.5f;
+            ui.DrawPanel(Rectangle{ px, py, pw, ph }, Color{ 18, 26, 40, 245 }, Color{ 85, 215, 245, 235 }, 0.05f);
+            ui.DrawTextSmooth("SELECIONE O CONTRATO", px + 22.0f * s, py + 18.0f * s, 22.0f * s, Color{ 95, 225, 250, 255 });
+            if (ui.DrawButton(Rectangle{ px + pw - 96.0f * s, py + 14.0f * s, 78.0f * s, 30.0f * s }, "Fechar", 13.0f * s, Color{ 58, 36, 42, 235 }, Color{ 220, 100, 110, 220 })) {
+                hubStation = HubStation::None;
+            }
+
+            if (ui.DrawButton(Rectangle{ px + 22.0f * s, py + 74.0f * s, pw - 44.0f * s, 64.0f * s },
+                              "Ruinas do Vento  —  FACIL  |  3 Ilhas  |  02:30", 17.0f * s,
+                              Color{ 36, 62, 58, 238 }, Color{ 95, 220, 165, 220 })) {
+                hubStation = HubStation::None;
+                ResetEntireRun(player, magic, game, true);
+                game.ResetRun(true, ContractId::WindRuins);
+            }
+            if (ui.DrawButton(Rectangle{ px + 22.0f * s, py + 150.0f * s, pw - 44.0f * s, 64.0f * s },
+                              "Torre Solar  —  MEDIO  |  Vertical  |  02:15", 17.0f * s,
+                              Color{ 72, 58, 34, 238 }, GOLD)) {
+                hubStation = HubStation::None;
+                ResetEntireRun(player, magic, game, true);
+                game.ResetRun(true, ContractId::SolarTower);
+            }
+            if (ui.DrawButton(Rectangle{ px + 22.0f * s, py + 226.0f * s, pw - 44.0f * s, 64.0f * s },
+                              "Abismo Arcano  —  DIFICIL  |  Vaos + Lendarios  |  01:55", 17.0f * s,
+                              Color{ 58, 34, 76, 238 }, Color{ 195, 110, 255, 220 })) {
+                hubStation = HubStation::None;
+                ResetEntireRun(player, magic, game, true);
+                game.ResetRun(true, ContractId::ArcaneAbyss);
+            }
+        }
+
         // HUD de extração em partida
         if (game.phase == RunPhase::Playing) {
             const int mins = static_cast<int>(game.collapseTimer) / 60;
@@ -578,6 +616,25 @@ int main() {
             ui.DrawTextSmooth(TextFormat("Alarme: %d / 3", game.alarmLevel), static_cast<float>(sw) - 236.0f * s, 50.0f * s, 14.0f * s, (game.alarmLevel >= 2) ? Color{ 255, 130, 120, 255 } : LIGHTGRAY);
             ui.DrawTextSmooth(TextFormat("Ouro: %d  |  Mochila: %d/%d", game.bagGold, static_cast<int>(game.backpack.items.size()), game.backpack.maxSlots),
                               static_cast<float>(sw) - 236.0f * s, 72.0f * s, 13.0f * s, GOLD);
+
+            // Indicador de distância até o Portal de Extração
+            const float portalDist = Vector3Distance(player.position, game.portalCenter);
+            ui.DrawTextSmooth(TextFormat("Portal: %.0fm", portalDist),
+                              static_cast<float>(sw) - 236.0f * s, 108.0f * s, 13.0f * s, Color{ 95, 232, 255, 255 });
+
+            // Kill-Feed (eventos recentes com fade-out)
+            for (int i = 0; i < static_cast<int>(game.killFeed.size()); ++i) {
+                const auto& kf = game.killFeed[i];
+                float alpha = std::min(1.0f, kf.lifetime / 1.2f);
+                float kw = ui.MeasureTextSmooth(kf.text, 13.0f * s) + 20.0f * s;
+                float kx = static_cast<float>(sw) - kw - 14.0f * s;
+                float ky = 132.0f * s + i * (26.0f * s);
+                DrawRectangleRounded(Rectangle{ kx, ky, kw, 22.0f * s }, 0.35f, 6,
+                                     Color{ 14, 18, 28, static_cast<unsigned char>(180.0f * alpha) });
+                Color tc = kf.color;
+                tc.a = static_cast<unsigned char>(255.0f * alpha);
+                ui.DrawTextSmooth(kf.text, kx + 10.0f * s, ky + 4.0f * s, 13.0f * s, tc);
+            }
 
             if (game.openVaultIndex == -1 && !game.inventoryOpen && !mapExpanded && pausePage == PausePage::None) {
                 if (game.nearClosedVault) {
