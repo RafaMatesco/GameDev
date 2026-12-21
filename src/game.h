@@ -81,9 +81,18 @@ struct EnemyProjectile {
     Color color{ 255, 58, 88, 255 };
 };
 
+enum class RunModifier {
+    None,
+    LowGravity,      // saltos mais altos
+    ArcaneStorm,     // colapso mais rápido + ouro extra
+    ColossusAssault, // inimigos extras
+    GoldenVaults     // recompensas de cofre aumentadas
+};
+
 struct ExtractionState {
     RunPhase phase = RunPhase::MainMenu;
     ContractId activeContract = ContractId::WindRuins;
+    RunModifier activeModifier = RunModifier::None;
     std::vector<Vault> vaults;
     std::vector<Enemy> enemies;
     std::vector<EnemyProjectile> enemyProjectiles;
@@ -118,4 +127,5 @@ struct ExtractionState {
     void AddKillFeed(const char* msg, Color color = WHITE);
     void SpawnEnemy(EnemyKind kind, const Vector3& a, const Vector3& b);
     static const char* GetContractName(ContractId id);
+    static const char* GetModifierName(RunModifier mod);
 };

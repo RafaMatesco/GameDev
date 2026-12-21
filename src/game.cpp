@@ -53,6 +53,16 @@ const char* ExtractionState::GetContractName(ContractId id) {
     return "Ruinas do Vento";
 }
 
+const char* ExtractionState::GetModifierName(RunModifier mod) {
+    switch (mod) {
+        case RunModifier::LowGravity:      return "Gravidade Baixa";
+        case RunModifier::ArcaneStorm:     return "Tempestade Arcana (+Ouro)";
+        case RunModifier::ColossusAssault: return "Invasao de Colossos";
+        case RunModifier::GoldenVaults:    return "Cofres Dourados";
+        default:                           return "Padrao";
+    }
+}
+
 void ExtractionState::AddKillFeed(const char* msg, Color color) {
     KillFeedEntry entry{};
     std::snprintf(entry.text, sizeof(entry.text), "%s", msg);
@@ -233,9 +243,21 @@ void ExtractionState::ResetRun(bool goToPlaying, ContractId contract) {
     }
 
     if (goToPlaying) {
+        activeModifier = static_cast<RunModifier>(std::rand() % 5);
+        if (activeModifier == RunModifier::ArcaneStorm) {
+            collapseTimer *= 0.80f;
+            maxCollapseTimer = collapseTimer;
+            for (auto& v : vaults) v.rewardGold = static_cast<int>(v.rewardGold * 1.4f);
+        } else if (activeModifier == RunModifier::GoldenVaults) {
+            for (auto& v : vaults) v.rewardGold = static_cast<int>(v.rewardGold * 1.5f);
+        } else if (activeModifier == RunModifier::ColossusAssault) {
+            SpawnEnemy(EnemyKind::Brute, { -5.0f, 0.0f, 4.0f }, { 5.0f, 0.0f, 4.0f });
+        }
         save.totalRuns++;
         save.Save();
-        ShowMessage(TextFormat("Contrato: %s — Roube [F] e extraia!", GetContractName(contract)), 3.5f);
+        ShowMessage(TextFormat("%s  |  Evento: %s", GetContractName(contract), GetModifierName(activeModifier)), 4.0f);
+    } else {
+        activeModifier = RunModifier::None;
     }
 }
 
