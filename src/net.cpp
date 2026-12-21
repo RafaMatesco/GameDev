@@ -16,7 +16,8 @@ namespace {
 enum PacketType : uint8_t {
     PKT_ASSIGN_ID   = 1,
     PKT_PLAYER_STAT = 2,
-    PKT_SPELL_CAST  = 3
+    PKT_SPELL_CAST  = 3,
+    PKT_PVP_HIT     = 4
 };
 
 #pragma pack(push, 1)
@@ -32,6 +33,9 @@ struct PacketPlayerState {
     float yaw = 0.0f, pitch = 0.0f;
     uint8_t classType = 0;
     uint8_t isHub = 1;
+    uint32_t partyId = 0;
+    char clanTag[8]{};
+    char name[20]{};
 };
 
 struct PacketSpellCast {
@@ -42,6 +46,13 @@ struct PacketSpellCast {
     uint8_t isHub = 1;
     float ox = 0.0f, oy = 0.0f, oz = 0.0f;
     float dx = 0.0f, dy = 0.0f, dz = 0.0f;
+};
+
+struct PacketPvPHit {
+    uint8_t type = PKT_PVP_HIT;
+    uint32_t attackerId = 0;
+    uint32_t targetId = 0;
+    float damage = 0.0f;
 };
 #pragma pack(pop)
 
@@ -166,9 +177,30 @@ const char* NetManager::GetBestLocalIP() {
     return bestIp;
 }
 
+void NetManager::SetIdentity(const char* name, const char* clanTag) {
+    if (name) {
+        std::snprintf(localName_, sizeof(localName_), "%s", name);
+    }
+    if (clanTag) {
+        std::snprintf(localClanTag_, sizeof(localClanTag_), "%s", clanTag);
+    }
+}
+
+bool NetManager::IsFriendly(const RemotePlayer& rp) const {
+    if (localPartyId_ != 0 && rp.partyId == localPartyId_) return true;
+    if (localClanTag_[0] != '\0' && std::strcmp(localClanTag_, rp.clanTag) == 0) return true;
+    return false;
+}
+
 std::vector<RemoteSpellEvent> NetManager::ConsumeSpellEvents() {
     std::vector<RemoteSpellEvent> out = std::move(spellEvents_);
     spellEvents_.clear();
+    return out;
+}
+
+std::vector<RemoteHitEvent> NetManager::ConsumeHitEvents() {
+    std::vector<RemoteHitEvent> out = std::move(hitEvents_);
+    hitEvents_.clear();
     return out;
 }
 
@@ -181,13 +213,35 @@ void NetManager::SendLocalState(const Vector3& pos, float yaw, float pitch, Clas
     pkt.yaw = yaw; pkt.pitch = pitch;
     pkt.classType = static_cast<uint8_t>(activeClass);
     pkt.isHub = isHub ? 1 : 0;
+    pkt.partyId = localPartyId_;
+    std::snprintf(pkt.clanTag, sizeof(pkt.clanTag), "%s", localClanTag_);
+    std::snprintf(pkt.name, sizeof(pkt.name), "%s", localName_);
 
-    ENetPacket* ep = enet_packet_create(&pkt, sizeof(pkt), 0); // unreliable for low latency
+    ENetPacket* ep = enet_packet_create(&pkt, sizeof(pkt), 0);
     ENetHost* h = static_cast<ENetHost*>(host_);
     if (role_ == NetRole::Host) {
         enet_host_broadcast(h, 1, ep);
     } else if (peer_) {
         enet_peer_send(static_cast<ENetPeer*>(peer_), 1, ep);
+    }
+}
+
+void NetManager::SendPvPHit(uint32_t targetId, float damage) {
+    if (!host_ || role_ == NetRole::Offline) return;
+    if (damage <= 0.0f) return;
+    if (damage > 80.0f) damage = 80.0f; // anti-cheat básico de limite de dano
+
+    PacketPvPHit pkt{};
+    pkt.attackerId = localId_;
+    pkt.targetId = targetId;
+    pkt.damage = damage;
+
+    ENetPacket* ep = enet_packet_create(&pkt, sizeof(pkt), ENET_PACKET_FLAG_RELIABLE);
+    ENetHost* h = static_cast<ENetHost*>(host_);
+    if (role_ == NetRole::Host) {
+        enet_host_broadcast(h, 0, ep);
+    } else if (peer_) {
+        enet_peer_send(static_cast<ENetPeer*>(peer_), 0, ep);
     }
 }
 
@@ -270,11 +324,27 @@ void NetManager::Update(float dt) {
                             rp.pitch = pkt.pitch;
                             rp.activeClass = static_cast<ClassType>(pkt.classType);
                             rp.isHub = (pkt.isHub != 0);
+                            rp.partyId = pkt.partyId;
+                            std::snprintf(rp.clanTag, sizeof(rp.clanTag), "%s", pkt.clanTag);
+                            std::snprintf(rp.name, sizeof(rp.name), "%s", pkt.name);
                             rp.timeSincePacket = 0.0f;
                         }
                         if (role_ == NetRole::Host) {
                             ENetPacket* relay = enet_packet_create(event.packet->data, event.packet->dataLength, 0);
                             enet_host_broadcast(h, 1, relay);
+                        }
+                    } else if (type == PKT_PVP_HIT && event.packet->dataLength == sizeof(PacketPvPHit)) {
+                        PacketPvPHit pkt{};
+                        std::memcpy(&pkt, event.packet->data, sizeof(pkt));
+                        float safeDmg = pkt.damage;
+                        if (safeDmg > 80.0f) safeDmg = 80.0f; // validação Host anti-cheat
+                        if (safeDmg > 0.0f && pkt.targetId == localId_) {
+                            hitEvents_.push_back(RemoteHitEvent{ pkt.attackerId, pkt.targetId, safeDmg });
+                        }
+                        if (role_ == NetRole::Host) {
+                            pkt.damage = safeDmg;
+                            ENetPacket* relay = enet_packet_create(&pkt, sizeof(pkt), ENET_PACKET_FLAG_RELIABLE);
+                            enet_host_broadcast(h, 0, relay);
                         }
                     } else if (type == PKT_SPELL_CAST && event.packet->dataLength == sizeof(PacketSpellCast)) {
                         PacketSpellCast pkt{};
