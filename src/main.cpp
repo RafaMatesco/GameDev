@@ -11,6 +11,7 @@
 #include "ui.h"
 #include "world.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
@@ -20,6 +21,12 @@ enum class HubStation {
     Stash,
     Forge,
     Alchemy
+};
+
+enum class PausePage {
+    None,
+    Main,
+    Settings
 };
 
 static void ApplyUpgradesToPlayer(Player& player, const SaveData& save) {
@@ -49,24 +56,24 @@ static void ResetEntireRun(Player& player, MagicSystem& magic, ExtractionState& 
     game.ResetRun(goToPlaying);
 }
 
-static bool DrawGridItemSlot(const UIManager& ui, Rectangle rect, const ItemInstance& item, const char* hint) {
+static bool DrawGridItemSlot(const UIManager& ui, Rectangle rect, const ItemInstance& item, const char* hint, float s) {
     const ItemDef& def = GetItemDef(item.id);
     Color rColor = GetRarityColor(def.rarity);
     Vector2 mouse = GetMousePosition();
     bool hovered = CheckCollisionPointRec(mouse, rect);
 
-    Color bg = hovered ? Color{ 44, 56, 76, 240 } : Color{ 24, 32, 46, 225 };
+    Color bg = hovered ? Color{ 44, 56, 76, 242 } : Color{ 24, 32, 46, 228 };
     ui.DrawPanel(rect, bg, rColor, 0.16f);
 
-    ui.DrawTextSmooth(def.name, rect.x + 8.0f, rect.y + 8.0f, 13.0f, rColor);
+    ui.DrawTextSmooth(def.name, rect.x + 8.0f * s, rect.y + 7.0f * s, 13.0f * s, rColor);
     ui.DrawTextSmooth(TextFormat("%s  x%d", GetRarityName(def.rarity), item.quantity),
-                      rect.x + 8.0f, rect.y + 28.0f, 11.0f, Color{ 205, 214, 228, 255 });
+                      rect.x + 8.0f * s, rect.y + 26.0f * s, 11.0f * s, Color{ 205, 214, 228, 255 });
     ui.DrawTextSmooth(TextFormat("%dg", def.valueGold),
-                      rect.x + 8.0f, rect.y + 44.0f, 11.0f, GOLD);
+                      rect.x + 8.0f * s, rect.y + 42.0f * s, 11.0f * s, GOLD);
 
     if (hovered && hint) {
-        float hw = ui.MeasureTextSmooth(hint, 11.0f);
-        ui.DrawTextSmooth(hint, rect.x + rect.width - hw - 8.0f, rect.y + 44.0f, 11.0f, Color{ 120, 225, 255, 255 });
+        float hw = ui.MeasureTextSmooth(hint, 11.0f * s);
+        ui.DrawTextSmooth(hint, rect.x + rect.width - hw - 8.0f * s, rect.y + 42.0f * s, 11.0f * s, Color{ 120, 225, 255, 255 });
     }
 
     return hovered && IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
@@ -76,7 +83,7 @@ int main() {
     std::srand(static_cast<unsigned int>(std::time(nullptr)));
 
     SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_WINDOW_RESIZABLE | FLAG_WINDOW_MAXIMIZED);
-    InitWindow(1280, 720, "Arcane Heist - Phase 7");
+    InitWindow(1280, 720, "Arcane Heist");
     {
         const int monitor = GetCurrentMonitor();
         const int monW = GetMonitorWidth(monitor);
@@ -96,6 +103,12 @@ int main() {
     UIManager ui;
     ui.Init();
 
+    float masterVolume = 0.8f;
+    SetMasterVolume(masterVolume);
+    const int fpsPresets[] = { 0, 240, 144, 60 };
+    const char* fpsLabels[] = { "Ilimitado", "240 FPS", "144 FPS", "60 FPS" };
+    int fpsPresetIndex = 0;
+
     World arenaWorld = World::CreateTestArena();
     World hubWorld = World::CreateHubIsland();
     Player player{};
@@ -113,9 +126,10 @@ int main() {
     const Vector3 kPortalPos{ 0.0f, 0.0f, -8.5f };
 
     HubStation hubStation = HubStation::None;
+    PausePage pausePage = PausePage::None;
     CameraModeView viewMode = CameraModeView::ThirdPerson;
-    bool showDebugHud = false; // desativado por padrão conforme solicitado
-    bool mapExpanded = false;  // [M] expande mapa sem travar controles/mouse
+    bool showDebugHud = false;
+    bool mapExpanded = false;
     bool cursorEnabled = false;
     bool shouldQuit = false;
     float netSendTimer = 0.0f;
@@ -125,6 +139,7 @@ int main() {
 
         const bool altHeld = IsKeyDown(KEY_LEFT_ALT) || IsKeyDown(KEY_RIGHT_ALT);
         if (altHeld && IsKeyPressed(KEY_Q)) {
+            game.save.Save();
             shouldQuit = true;
         }
         if (IsKeyPressed(KEY_F11) || (altHeld && IsKeyPressed(KEY_ENTER))) {
@@ -133,172 +148,185 @@ int main() {
         if (IsKeyPressed(KEY_F3)) {
             showDebugHud = !showDebugHud;
         }
-        if (IsKeyPressed(KEY_M)) {
-            mapExpanded = !mapExpanded;
+
+        // Tratamento centralizado do botão ESC
+        if (IsKeyPressed(KEY_ESCAPE)) {
+            if (pausePage == PausePage::Settings) {
+                pausePage = PausePage::Main;
+            } else if (pausePage == PausePage::Main) {
+                pausePage = PausePage::None;
+            } else if (hubStation != HubStation::None) {
+                hubStation = HubStation::None;
+            } else if (game.openVaultIndex != -1 || game.inventoryOpen) {
+                game.openVaultIndex = -1;
+                game.inventoryOpen = false;
+            } else {
+                pausePage = PausePage::Main;
+            }
         }
 
-        if (IsKeyPressed(KEY_F5)) {
-            if (net.StartHost(NetManager::kDefaultPort)) {
-                const char* ip = NetManager::GetBestLocalIP();
-                const char* copyStr = TextFormat("%s:%u", ip, NetManager::kDefaultPort);
-                SetClipboardText(copyStr);
-                game.ShowMessage(TextFormat("Host aberto! IP copiado: %s", copyStr), 4.0f);
+        if (pausePage == PausePage::None) {
+            if (IsKeyPressed(KEY_M)) {
+                mapExpanded = !mapExpanded;
             }
-        } else if (IsKeyPressed(KEY_F6)) {
-            const char* clip = GetClipboardText();
-            char targetIp[64] = "127.0.0.1";
-            uint16_t targetPort = NetManager::kDefaultPort;
-            if (clip && clip[0] != '\0') {
-                int a = 0, b = 0, c = 0, d = 0, p = 0;
-                if (std::sscanf(clip, "%d.%d.%d.%d:%d", &a, &b, &c, &d, &p) == 5 && p > 0 && p <= 65535) {
-                    std::snprintf(targetIp, sizeof(targetIp), "%d.%d.%d.%d", a, b, c, d);
-                    targetPort = static_cast<uint16_t>(p);
-                } else if (std::sscanf(clip, "%d.%d.%d.%d", &a, &b, &c, &d) == 4) {
-                    std::snprintf(targetIp, sizeof(targetIp), "%d.%d.%d.%d", a, b, c, d);
+            if (IsKeyPressed(KEY_F5)) {
+                if (net.StartHost(NetManager::kDefaultPort)) {
+                    const char* ip = NetManager::GetBestLocalIP();
+                    const char* copyStr = TextFormat("%s:%u", ip, NetManager::kDefaultPort);
+                    SetClipboardText(copyStr);
+                    game.ShowMessage(TextFormat("Host aberto! IP copiado: %s", copyStr), 4.0f);
                 }
+            } else if (IsKeyPressed(KEY_F6)) {
+                const char* clip = GetClipboardText();
+                char targetIp[64] = "127.0.0.1";
+                uint16_t targetPort = NetManager::kDefaultPort;
+                if (clip && clip[0] != '\0') {
+                    int a = 0, b = 0, c = 0, d = 0, p = 0;
+                    if (std::sscanf(clip, "%d.%d.%d.%d:%d", &a, &b, &c, &d, &p) == 5 && p > 0 && p <= 65535) {
+                        std::snprintf(targetIp, sizeof(targetIp), "%d.%d.%d.%d", a, b, c, d);
+                        targetPort = static_cast<uint16_t>(p);
+                    } else if (std::sscanf(clip, "%d.%d.%d.%d", &a, &b, &c, &d) == 4) {
+                        std::snprintf(targetIp, sizeof(targetIp), "%d.%d.%d.%d", a, b, c, d);
+                    }
+                }
+                if (net.Connect(targetIp, targetPort)) {
+                    game.ShowMessage(TextFormat("Conectando em %s:%u...", targetIp, targetPort), 3.0f);
+                }
+            } else if (IsKeyPressed(KEY_F7)) {
+                net.Disconnect();
+                game.ShowMessage("Desconectado da rede.", 2.0f);
             }
-            if (net.Connect(targetIp, targetPort)) {
-                game.ShowMessage(TextFormat("Conectando em %s:%u...", targetIp, targetPort), 3.0f);
+            if (IsKeyPressed(KEY_ONE)) {
+                player.activeClass = ClassType::FireMage;
+            } else if (IsKeyPressed(KEY_TWO)) {
+                player.activeClass = ClassType::GravityWarrior;
             }
-        } else if (IsKeyPressed(KEY_F7)) {
-            net.Disconnect();
-            game.ShowMessage("Desconectado da rede.", 2.0f);
-        }
-
-        if (IsKeyPressed(KEY_ONE)) {
-            player.activeClass = ClassType::FireMage;
-        } else if (IsKeyPressed(KEY_TWO)) {
-            player.activeClass = ClassType::GravityWarrior;
         }
 
         const bool isHub = (game.phase == RunPhase::Hub);
         const World& activeWorld = isHub ? hubWorld : arenaWorld;
 
-        bool uiOpen = false;
+        bool uiOpen = (pausePage != PausePage::None) || (game.phase == RunPhase::Extracted || game.phase == RunPhase::Defeated);
         const char* hubPrompt = nullptr;
 
-        if (isHub) {
-            if (hubStation != HubStation::None && (IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_F))) {
-                hubStation = HubStation::None;
-            } else if (hubStation == HubStation::None) {
-                const float dStash = Vector3Distance(player.position, kStashPos);
-                const float dForge = Vector3Distance(player.position, kForgePos);
-                const float dPortal = Vector3Distance(player.position, kPortalPos);
+        if (pausePage == PausePage::None) {
+            if (isHub) {
+                if (hubStation != HubStation::None && IsKeyPressed(KEY_F)) {
+                    hubStation = HubStation::None;
+                } else if (hubStation == HubStation::None) {
+                    const float dStash = Vector3Distance(player.position, kStashPos);
+                    const float dForge = Vector3Distance(player.position, kForgePos);
+                    const float dPortal = Vector3Distance(player.position, kPortalPos);
 
-                if (dStash <= 3.6f) {
-                    hubPrompt = "[F] Abrir Bau Permanente";
-                    if (IsKeyPressed(KEY_F)) hubStation = HubStation::Stash;
-                } else if (dForge <= 3.6f) {
-                    hubPrompt = "[F] Abrir Forja / Upgrades";
-                    if (IsKeyPressed(KEY_F)) hubStation = HubStation::Forge;
-                } else if (dPortal <= 3.6f) {
-                    hubPrompt = "[F] Iniciar Run (Ilhas Flutuantes)";
-                    if (IsKeyPressed(KEY_F)) {
-                        ResetEntireRun(player, magic, game, true);
+                    if (dStash <= 3.6f) {
+                        hubPrompt = "[F] Abrir Bau Permanente";
+                        if (IsKeyPressed(KEY_F)) hubStation = HubStation::Stash;
+                    } else if (dForge <= 3.6f) {
+                        hubPrompt = "[F] Abrir Forja / Upgrades";
+                        if (IsKeyPressed(KEY_F)) hubStation = HubStation::Forge;
+                    } else if (dPortal <= 3.6f) {
+                        hubPrompt = "[F] Iniciar Run (Ilhas Flutuantes)";
+                        if (IsKeyPressed(KEY_F)) {
+                            ResetEntireRun(player, magic, game, true);
+                        }
                     }
                 }
-            }
 
-            if (hubStation == HubStation::Forge) {
-                int hpCost = game.save.GetUpgradeCost(game.save.hpLevel);
-                int manaCost = game.save.GetUpgradeCost(game.save.manaLevel);
-                int dmgCost = game.save.GetUpgradeCost(game.save.damageLevel);
+                if (hubStation == HubStation::Forge) {
+                    int hpCost = game.save.GetUpgradeCost(game.save.hpLevel);
+                    int manaCost = game.save.GetUpgradeCost(game.save.manaLevel);
+                    int dmgCost = game.save.GetUpgradeCost(game.save.damageLevel);
 
-                if (IsKeyPressed(KEY_Z) && game.save.bankGold >= hpCost) {
-                    game.save.bankGold -= hpCost;
-                    game.save.hpLevel++;
-                    game.save.Save();
-                    ApplyUpgradesToPlayer(player, game.save);
-                } else if (IsKeyPressed(KEY_X) && game.save.bankGold >= manaCost) {
-                    game.save.bankGold -= manaCost;
-                    game.save.manaLevel++;
-                    game.save.Save();
-                    ApplyUpgradesToPlayer(player, game.save);
-                } else if (IsKeyPressed(KEY_C) && game.save.bankGold >= dmgCost) {
-                    game.save.bankGold -= dmgCost;
-                    game.save.damageLevel++;
-                    game.save.Save();
+                    if (IsKeyPressed(KEY_Z) && game.save.bankGold >= hpCost) {
+                        game.save.bankGold -= hpCost;
+                        game.save.hpLevel++;
+                        game.save.Save();
+                        ApplyUpgradesToPlayer(player, game.save);
+                    } else if (IsKeyPressed(KEY_X) && game.save.bankGold >= manaCost) {
+                        game.save.bankGold -= manaCost;
+                        game.save.manaLevel++;
+                        game.save.Save();
+                        ApplyUpgradesToPlayer(player, game.save);
+                    } else if (IsKeyPressed(KEY_C) && game.save.bankGold >= dmgCost) {
+                        game.save.bankGold -= dmgCost;
+                        game.save.damageLevel++;
+                        game.save.Save();
+                    }
                 }
-            }
 
-            uiOpen = (hubStation != HubStation::None);
-            if (!uiOpen) {
-                if (IsKeyPressed(KEY_V)) {
-                    viewMode = (viewMode == CameraModeView::FirstPerson)
-                        ? CameraModeView::ThirdPerson
-                        : CameraModeView::FirstPerson;
+                uiOpen = uiOpen || (hubStation != HubStation::None);
+                if (!uiOpen) {
+                    if (IsKeyPressed(KEY_V)) {
+                        viewMode = (viewMode == CameraModeView::FirstPerson)
+                            ? CameraModeView::ThirdPerson
+                            : CameraModeView::FirstPerson;
+                    }
+                    player.Update(activeWorld, magic.tempPlatforms, dt);
+                    magic.Update(activeWorld, dt);
                 }
-                player.Update(activeWorld, magic.tempPlatforms, dt);
+            } else if (game.phase == RunPhase::Playing) {
+                if (IsKeyPressed(KEY_I) || IsKeyPressed(KEY_TAB)) {
+                    if (game.openVaultIndex != -1) {
+                        game.openVaultIndex = -1;
+                        game.inventoryOpen = false;
+                    } else {
+                        game.inventoryOpen = !game.inventoryOpen;
+                    }
+                }
+
+                if (IsKeyPressed(KEY_THREE)) {
+                    if (game.backpack.ConsumeItem(8)) {
+                        player.hp = std::min(player.maxHp, player.hp + 45.0f);
+                        audio.PlayPickup();
+                        game.ShowMessage("Pocao de Vida usada! (+45 HP)", 1.8f);
+                    }
+                } else if (IsKeyPressed(KEY_FOUR)) {
+                    if (game.backpack.ConsumeItem(9)) {
+                        player.mana = std::min(player.maxMana, player.mana + 50.0f);
+                        audio.PlayPickup();
+                        game.ShowMessage("Elixir de Mana usado! (+50 Mana)", 1.8f);
+                    }
+                }
+
+                uiOpen = uiOpen || (game.openVaultIndex != -1 || game.inventoryOpen);
+                if (!uiOpen) {
+                    if (IsKeyPressed(KEY_V)) {
+                        viewMode = (viewMode == CameraModeView::FirstPerson)
+                            ? CameraModeView::ThirdPerson
+                            : CameraModeView::FirstPerson;
+                    }
+                    player.Update(activeWorld, magic.tempPlatforms, dt);
+                    Vector3 aimDir = player.GetAimDirection();
+
+                    if (IsMouseButtonDown(MOUSE_BUTTON_LEFT)) {
+                        float prevCd = magic.primaryCooldown;
+                        magic.TryCastPrimary(player, aimDir);
+                        if (prevCd <= 0.0f && magic.primaryCooldown > 0.0f) {
+                            audio.PlayCast(player.activeClass);
+                            Vector3 spawnPos = Vector3Add(player.position, Vector3{ 0.0f, Player::kEyeHeight - 0.12f, 0.0f });
+                            net.SendSpellCast(0, spawnPos, aimDir, player.activeClass, isHub);
+                        }
+                    }
+                    if (!altHeld && IsKeyPressed(KEY_Q)) {
+                        magic.TryCastUtility1(player, aimDir);
+                    }
+                    if (IsKeyPressed(KEY_E)) {
+                        magic.TryCastUtility2(player, aimDir);
+                    }
+                }
+
                 magic.Update(activeWorld, dt);
-            }
-        } else if (game.phase == RunPhase::Playing) {
-            if (IsKeyPressed(KEY_I) || IsKeyPressed(KEY_TAB)) {
-                if (game.openVaultIndex != -1) {
-                    game.openVaultIndex = -1;
-                    game.inventoryOpen = false;
-                } else {
-                    game.inventoryOpen = !game.inventoryOpen;
+                game.Update(player, activeWorld, magic, dt);
+            } else {
+                if (IsKeyPressed(KEY_R)) {
+                    ResetEntireRun(player, magic, game, true);
+                } else if (IsKeyPressed(KEY_H)) {
+                    hubStation = HubStation::None;
+                    ResetEntireRun(player, magic, game, false);
                 }
-            }
-            if ((game.openVaultIndex != -1 || game.inventoryOpen) && IsKeyPressed(KEY_ESCAPE)) {
-                game.openVaultIndex = -1;
-                game.inventoryOpen = false;
-            }
-
-            // Consumíveis rápidos [3] Poção de Vida / [4] Elixir de Mana
-            if (IsKeyPressed(KEY_THREE)) {
-                if (game.backpack.ConsumeItem(8)) {
-                    player.hp = std::min(player.maxHp, player.hp + 45.0f);
-                    audio.PlayPickup();
-                    game.ShowMessage("Pocao de Vida usada! (+45 HP)", 1.8f);
-                }
-            } else if (IsKeyPressed(KEY_FOUR)) {
-                if (game.backpack.ConsumeItem(9)) {
-                    player.mana = std::min(player.maxMana, player.mana + 50.0f);
-                    audio.PlayPickup();
-                    game.ShowMessage("Elixir de Mana usado! (+50 Mana)", 1.8f);
-                }
-            }
-
-            uiOpen = (game.openVaultIndex != -1 || game.inventoryOpen);
-            if (!uiOpen) {
-                if (IsKeyPressed(KEY_V)) {
-                    viewMode = (viewMode == CameraModeView::FirstPerson)
-                        ? CameraModeView::ThirdPerson
-                        : CameraModeView::FirstPerson;
-                }
-                player.Update(activeWorld, magic.tempPlatforms, dt);
-                Vector3 aimDir = player.GetAimDirection();
-
-                if (IsMouseButtonDown(MOUSE_BUTTON_LEFT)) {
-                    float prevCd = magic.primaryCooldown;
-                    magic.TryCastPrimary(player, aimDir);
-                    if (prevCd <= 0.0f && magic.primaryCooldown > 0.0f) {
-                        audio.PlayCast(player.activeClass);
-                        Vector3 spawnPos = Vector3Add(player.position, Vector3{ 0.0f, Player::kEyeHeight - 0.12f, 0.0f });
-                        net.SendSpellCast(0, spawnPos, aimDir, player.activeClass, isHub);
-                    }
-                }
-                if (!altHeld && IsKeyPressed(KEY_Q)) {
-                    magic.TryCastUtility1(player, aimDir);
-                }
-                if (IsKeyPressed(KEY_E)) {
-                    magic.TryCastUtility2(player, aimDir);
-                }
-            }
-
-            magic.Update(activeWorld, dt);
-            game.Update(player, activeWorld, magic, dt);
-        } else {
-            if (IsKeyPressed(KEY_R)) {
-                ResetEntireRun(player, magic, game, true);
-            } else if (IsKeyPressed(KEY_H)) {
-                hubStation = HubStation::None;
-                ResetEntireRun(player, magic, game, false);
             }
         }
 
-        // Mapa expandido ([M]) NÃO trava controles nem o mouse!
         if (uiOpen && !cursorEnabled) {
             EnableCursor();
             cursorEnabled = true;
@@ -347,99 +375,100 @@ int main() {
 
         const int sw = GetScreenWidth();
         const int sh = GetScreenHeight();
+        const float s = UIManager::GetUIScale(sh);
 
         // Mira limpa no centro
         if (!uiOpen && (isHub || game.phase == RunPhase::Playing)) {
-            DrawCircle(sw / 2, sh / 2, 3.0f, Color{ 255, 255, 255, 225 });
-            DrawCircleLines(sw / 2, sh / 2, 6.0f, Color{ 255, 255, 255, 110 });
+            DrawCircle(sw / 2, sh / 2, 3.0f * s, Color{ 255, 255, 255, 225 });
+            DrawCircleLines(sw / 2, sh / 2, 6.5f * s, Color{ 255, 255, 255, 115 });
         }
 
-        // FPS sempre visível (pílula moderna no topo esquerdo)
-        ui.DrawPanel(Rectangle{ 14.0f, 14.0f, 108.0f, 30.0f }, Color{ 16, 22, 34, 195 }, Color{ 255, 255, 255, 90 }, 0.35f);
-        ui.DrawTextSmooth(TextFormat("FPS: %d", GetFPS()), 26.0f, 21.0f, 15.0f, Color{ 125, 225, 255, 255 });
+        // FPS sempre visível (escalado)
+        ui.DrawPanel(Rectangle{ 14.0f * s, 14.0f * s, 112.0f * s, 32.0f * s }, Color{ 16, 22, 34, 200 }, Color{ 255, 255, 255, 95 }, 0.35f);
+        ui.DrawTextSmooth(TextFormat("FPS: %d", GetFPS()), 26.0f * s, 21.0f * s, 16.0f * s, Color{ 125, 225, 255, 255 });
 
-        // Mini-mapa fixo (canto superior esquerdo abaixo do FPS)
-        if (!mapExpanded && (isHub || game.phase == RunPhase::Playing)) {
-            ui.DrawMapWidget(Rectangle{ 14.0f, 52.0f, 168.0f, 168.0f }, activeWorld, player, game, &net.GetRemotePlayers(), isHub, false);
+        // Mini-mapa fixo (canto superior esquerdo)
+        if (!mapExpanded && pausePage == PausePage::None && (isHub || game.phase == RunPhase::Playing)) {
+            ui.DrawMapWidget(Rectangle{ 14.0f * s, 54.0f * s, 164.0f * s, 164.0f * s }, activeWorld, player, game, &net.GetRemotePlayers(), isHub, false);
         }
 
         // HUD de debug (DESATIVADA por padrão, alternada com [F3])
         if (showDebugHud) {
-            ui.DrawPanel(Rectangle{ 14.0f, 228.0f, 390.0f, 76.0f }, Color{ 16, 22, 34, 200 }, Color{ 120, 190, 240, 140 }, 0.14f);
+            ui.DrawPanel(Rectangle{ 14.0f * s, 228.0f * s, 380.0f * s, 74.0f * s }, Color{ 16, 22, 34, 205 }, Color{ 120, 190, 240, 140 }, 0.14f);
             ui.DrawTextSmooth(
                 TextFormat("Local: %s  |  Cam: %s  |  ENet: %s (%d)",
                            isHub ? "ESCONDERIJO" : "ILHAS",
                            viewMode == CameraModeView::FirstPerson ? "1P" : "3P",
                            net.GetStatusText(), net.GetPeerCount()),
-                26.0f, 238.0f, 13.0f, Color{ 225, 235, 248, 255 }
+                24.0f * s, 238.0f * s, 13.0f * s, Color{ 225, 235, 248, 255 }
             );
             ui.DrawTextSmooth(
                 TextFormat("Pos: %.1f, %.1f, %.1f  |  Runa: %s",
                            player.position.x, player.position.y, player.position.z,
                            game.save.equippedRuneId >= 0 ? GetItemDef(game.save.equippedRuneId).name : "nenhuma"),
-                26.0f, 260.0f, 13.0f, Color{ 195, 212, 230, 255 }
+                24.0f * s, 259.0f * s, 13.0f * s, Color{ 195, 212, 230, 255 }
             );
-            ui.DrawTextSmooth("F5: Host  |  F6: Join (IP clip)  |  F7: Sair rede", 26.0f, 281.0f, 12.0f, Color{ 145, 225, 175, 255 });
+            ui.DrawTextSmooth("F5: Host  |  F6: Join (IP clip)  |  F7: Sair rede", 24.0f * s, 280.0f * s, 12.0f * s, Color{ 145, 225, 175, 255 });
         }
 
-        // Pílulas de atalhos de gameplay no topo central-inferior
+        // Pílulas de atalhos de gameplay
         if (!uiOpen && (isHub || game.phase == RunPhase::Playing)) {
-            float py = static_cast<float>(sh - 28);
-            ui.DrawKeyPill(static_cast<float>(sw / 2 - 250), py - 8.0f, "V", "Cam");
-            ui.DrawKeyPill(static_cast<float>(sw / 2 - 175), py - 8.0f, "M", "Mapa");
-            ui.DrawKeyPill(static_cast<float>(sw / 2 - 90),  py - 8.0f, "1/2", "Classe");
+            float py = static_cast<float>(sh) - 34.0f * s;
+            ui.DrawKeyPill(sw * 0.5f - 240.0f * s, py, "V", "Cam");
+            ui.DrawKeyPill(sw * 0.5f - 165.0f * s, py, "M", "Mapa");
+            ui.DrawKeyPill(sw * 0.5f - 80.0f * s,  py, "1/2", "Classe");
             if (!isHub) {
-                ui.DrawKeyPill(static_cast<float>(sw / 2 + 12),  py - 8.0f, "I", "Mochila");
-                ui.DrawKeyPill(static_cast<float>(sw / 2 + 108), py - 8.0f, "F3", "Debug");
+                ui.DrawKeyPill(sw * 0.5f + 22.0f * s,  py, "I", "Mochila");
+                ui.DrawKeyPill(sw * 0.5f + 118.0f * s, py, "ESC", "Menu");
             } else {
-                ui.DrawKeyPill(static_cast<float>(sw / 2 + 12),  py - 8.0f, "F", "Usar");
-                ui.DrawKeyPill(static_cast<float>(sw / 2 + 92),  py - 8.0f, "F3", "Debug");
+                ui.DrawKeyPill(sw * 0.5f + 22.0f * s,  py, "F", "Usar");
+                ui.DrawKeyPill(sw * 0.5f + 100.0f * s, py, "ESC", "Menu");
             }
         }
 
         // Mensagem de status temporária
         if (game.statusTimer > 0.0f) {
-            float msgW = ui.MeasureTextSmooth(game.statusMessage, 17.0f);
-            Rectangle mr{ sw * 0.5f - msgW * 0.5f - 18.0f, 18.0f, msgW + 36.0f, 36.0f };
-            ui.DrawPanel(mr, Color{ 18, 24, 36, 215 }, Color{ 255, 215, 110, 180 }, 0.35f);
-            ui.DrawTextSmooth(game.statusMessage, mr.x + 18.0f, mr.y + 9.0f, 17.0f, Color{ 255, 238, 175, 255 });
+            float msgW = ui.MeasureTextSmooth(game.statusMessage, 17.0f * s);
+            Rectangle mr{ sw * 0.5f - msgW * 0.5f - 18.0f * s, 18.0f * s, msgW + 36.0f * s, 36.0f * s };
+            ui.DrawPanel(mr, Color{ 18, 24, 36, 220 }, Color{ 255, 215, 110, 180 }, 0.35f);
+            ui.DrawTextSmooth(game.statusMessage, mr.x + 18.0f * s, mr.y + 9.0f * s, 17.0f * s, Color{ 255, 238, 175, 255 });
         }
 
         // Prompt de interação no Hub
         if (isHub && !uiOpen && hubPrompt) {
-            float tw = ui.MeasureTextSmooth(hubPrompt, 18.0f);
-            Rectangle pr{ sw * 0.5f - tw * 0.5f - 18.0f, sh - 120.0f, tw + 36.0f, 38.0f };
-            ui.DrawPanel(pr, Color{ 18, 24, 36, 220 }, GOLD, 0.3f);
-            ui.DrawTextSmooth(hubPrompt, pr.x + 18.0f, pr.y + 9.0f, 18.0f, GOLD);
+            float tw = ui.MeasureTextSmooth(hubPrompt, 18.0f * s);
+            Rectangle pr{ sw * 0.5f - tw * 0.5f - 18.0f * s, sh - 122.0f * s, tw + 36.0f * s, 38.0f * s };
+            ui.DrawPanel(pr, Color{ 18, 24, 36, 222 }, GOLD, 0.3f);
+            ui.DrawTextSmooth(hubPrompt, pr.x + 18.0f * s, pr.y + 9.0f * s, 18.0f * s, GOLD);
         }
 
-        // Overlay da Estação: Baú Permanente (Grade Visual 4 colunas)
-        if (isHub && hubStation == HubStation::Stash) {
-            const float pw = 640.0f;
-            const float ph = 440.0f;
+        // Overlay: Baú Permanente (tudo clicável)
+        if (isHub && hubStation == HubStation::Stash && pausePage == PausePage::None) {
+            const float pw = 660.0f * s;
+            const float ph = 460.0f * s;
             const float px = sw * 0.5f - pw * 0.5f;
             const float py = sh * 0.5f - ph * 0.5f;
-            ui.DrawPanel(Rectangle{ px, py, pw, ph }, Color{ 18, 24, 36, 242 }, GOLD, 0.06f);
-            ui.DrawTextSmooth(TextFormat("BAU PERMANENTE  —  Banco: %d ouro", game.save.bankGold), px + 20.0f, py + 16.0f, 20.0f, GOLD);
-            ui.DrawTextSmooth("Clique em Runa para EQUIPAR, ou em outros itens para VENDER (1 un.)  |  [F]/[ESC] fechar",
-                              px + 20.0f, py + 44.0f, 13.0f, LIGHTGRAY);
+            ui.DrawPanel(Rectangle{ px, py, pw, ph }, Color{ 18, 24, 36, 244 }, GOLD, 0.05f);
+            ui.DrawTextSmooth(TextFormat("BAU PERMANENTE  —  Banco: %d ouro", game.save.bankGold), px + 20.0f * s, py + 16.0f * s, 20.0f * s, GOLD);
+            ui.DrawTextSmooth("Clique em Runa para EQUIPAR, ou em outros itens para VENDER (1 un.)", px + 20.0f * s, py + 44.0f * s, 13.0f * s, LIGHTGRAY);
+
+            if (ui.DrawButton(Rectangle{ px + pw - 96.0f * s, py + 14.0f * s, 78.0f * s, 30.0f * s }, "Fechar", 13.0f * s, Color{ 58, 36, 42, 235 }, Color{ 220, 100, 110, 220 })) {
+                hubStation = HubStation::None;
+            }
 
             if (game.save.stashItems.empty()) {
-                ui.DrawTextSmooth("(nenhum item extraido ainda)", px + 20.0f, py + 92.0f, 16.0f, GRAY);
+                ui.DrawTextSmooth("(nenhum item extraido ainda)", px + 20.0f * s, py + 92.0f * s, 16.0f * s, GRAY);
             } else {
-                const float slotW = 142.0f;
-                const float slotH = 66.0f;
-                const float gap = 10.0f;
+                const float slotW = 148.0f * s, slotH = 66.0f * s, gap = 10.0f * s;
                 for (int i = 0; i < static_cast<int>(game.save.stashItems.size()); ++i) {
-                    int col = i % 4;
-                    int row = i / 4;
+                    int col = i % 4, row = i / 4;
                     if (row >= 4) break;
-                    Rectangle slot{ px + 20.0f + col * (slotW + gap), py + 76.0f + row * (slotH + gap), slotW, slotH };
+                    Rectangle slot{ px + 20.0f * s + col * (slotW + gap), py + 76.0f * s + row * (slotH + gap), slotW, slotH };
                     const ItemDef& def = GetItemDef(game.save.stashItems[i].id);
                     const char* hint = (def.category == ItemCategory::Rune)
                         ? ((game.save.equippedRuneId == def.id) ? "EQUIPADA" : "EQUIPAR")
                         : "VENDER";
-                    if (DrawGridItemSlot(ui, slot, game.save.stashItems[i], hint)) {
+                    if (DrawGridItemSlot(ui, slot, game.save.stashItems[i], hint, s)) {
                         if (def.category == ItemCategory::Rune) {
                             game.save.equippedRuneId = (game.save.equippedRuneId == def.id) ? -1 : def.id;
                             game.save.Save();
@@ -455,35 +484,88 @@ int main() {
             ui.DrawTextSmooth(
                 TextFormat("Runa equipada: %s",
                            game.save.equippedRuneId >= 0 ? GetItemDef(game.save.equippedRuneId).name : "nenhuma"),
-                px + 20.0f, py + ph - 32.0f, 14.0f, SKYBLUE
+                px + 20.0f * s, py + ph - 32.0f * s, 14.0f * s, SKYBLUE
             );
         }
 
-        // Overlay da Estação: Forja / Upgrades
-        if (isHub && hubStation == HubStation::Forge) {
-            const float pw = 560.0f;
-            const float ph = 310.0f;
+        // Overlay: Forja / Upgrades (tudo clicável + atalhos de teclado)
+        if (isHub && hubStation == HubStation::Forge && pausePage == PausePage::None) {
+            const float pw = 600.0f * s;
+            const float ph = 370.0f * s;
             const float px = sw * 0.5f - pw * 0.5f;
             const float py = sh * 0.5f - ph * 0.5f;
-            ui.DrawPanel(Rectangle{ px, py, pw, ph }, Color{ 22, 24, 40, 242 }, Color{ 185, 115, 255, 230 }, 0.06f);
-            ui.DrawTextSmooth("FORJA & ALTAR DE UPGRADES", px + 24.0f, py + 20.0f, 22.0f, Color{ 205, 155, 255, 255 });
+            ui.DrawPanel(Rectangle{ px, py, pw, ph }, Color{ 22, 24, 40, 244 }, Color{ 185, 115, 255, 230 }, 0.05f);
+            ui.DrawTextSmooth("FORJA & ALTAR DE UPGRADES", px + 22.0f * s, py + 18.0f * s, 21.0f * s, Color{ 205, 155, 255, 255 });
             ui.DrawTextSmooth(TextFormat("Banco: %d ouro  |  Runs: %d  |  Extracoes: %d  |  Abates: %d",
                                          game.save.bankGold, game.save.totalRuns, game.save.totalExtractions, game.save.totalKills),
-                              px + 24.0f, py + 54.0f, 14.0f, Color{ 210, 225, 240, 255 });
-            ui.DrawTextSmooth(TextFormat("Classe: [1] Mago de Fogo%s   |   [2] Guerreiro de Gravidade%s",
-                                         player.activeClass == ClassType::FireMage ? " (ATIVO)" : "",
-                                         player.activeClass == ClassType::GravityWarrior ? " (ATIVO)" : ""),
-                              px + 24.0f, py + 92.0f, 15.0f, SKYBLUE);
-            ui.DrawTextSmooth(TextFormat("[Z] +20 HP Max (Nv.%d -> %.0f)  —  %d ouro",
-                                         game.save.hpLevel, game.save.GetMaxHp(), game.save.GetUpgradeCost(game.save.hpLevel)),
-                              px + 24.0f, py + 136.0f, 16.0f, WHITE);
-            ui.DrawTextSmooth(TextFormat("[X] +20 Mana Max (Nv.%d -> %.0f)  —  %d ouro",
-                                         game.save.manaLevel, game.save.GetMaxMana(), game.save.GetUpgradeCost(game.save.manaLevel)),
-                              px + 24.0f, py + 168.0f, 16.0f, WHITE);
-            ui.DrawTextSmooth(TextFormat("[C] +20%% Dano (Nv.%d -> %.0f%%)  —  %d ouro",
-                                         game.save.damageLevel, game.save.GetDamageMultiplier() * 100.0f, game.save.GetUpgradeCost(game.save.damageLevel)),
-                              px + 24.0f, py + 200.0f, 16.0f, WHITE);
-            ui.DrawTextSmooth("[F] ou [ESC] para fechar", px + 24.0f, py + 260.0f, 14.0f, LIGHTGRAY);
+                              px + 22.0f * s, py + 48.0f * s, 13.0f * s, Color{ 210, 225, 240, 255 });
+
+            if (ui.DrawButton(Rectangle{ px + pw - 96.0f * s, py + 14.0f * s, 78.0f * s, 30.0f * s }, "Fechar", 13.0f * s, Color{ 58, 36, 42, 235 }, Color{ 220, 100, 110, 220 })) {
+                hubStation = HubStation::None;
+            }
+
+            // Botões de Classe
+            const bool isFire = (player.activeClass == ClassType::FireMage);
+            if (ui.DrawButton(Rectangle{ px + 22.0f * s, py + 82.0f * s, 270.0f * s, 38.0f * s },
+                              TextFormat("[1] Mago de Fogo%s", isFire ? " (ATIVO)" : ""), 14.0f * s,
+                              isFire ? Color{ 165, 68, 38, 240 } : Color{ 38, 44, 62, 225 },
+                              isFire ? GOLD : Color{ 120, 140, 170, 180 })) {
+                player.activeClass = ClassType::FireMage;
+            }
+            if (ui.DrawButton(Rectangle{ px + 308.0f * s, py + 82.0f * s, 270.0f * s, 38.0f * s },
+                              TextFormat("[2] Guerreiro Gravidade%s", !isFire ? " (ATIVO)" : ""), 14.0f * s,
+                              !isFire ? Color{ 102, 58, 170, 240 } : Color{ 38, 44, 62, 225 },
+                              !isFire ? GOLD : Color{ 120, 140, 170, 180 })) {
+                player.activeClass = ClassType::GravityWarrior;
+            }
+
+            int hpCost = game.save.GetUpgradeCost(game.save.hpLevel);
+            int manaCost = game.save.GetUpgradeCost(game.save.manaLevel);
+            int dmgCost = game.save.GetUpgradeCost(game.save.damageLevel);
+            int bagCost = game.save.GetUpgradeCost(game.save.backpackLevel);
+
+            if (ui.DrawButton(Rectangle{ px + 22.0f * s, py + 138.0f * s, pw - 44.0f * s, 42.0f * s },
+                              TextFormat("[Z] +20 HP Max (Nv.%d -> %.0f)  —  %d ouro", game.save.hpLevel, game.save.GetMaxHp(), hpCost),
+                              15.0f * s, Color{ 42, 52, 74, 235 }, Color{ 215, 85, 85, 210 })) {
+                if (game.save.bankGold >= hpCost) {
+                    game.save.bankGold -= hpCost;
+                    game.save.hpLevel++;
+                    game.save.Save();
+                    ApplyUpgradesToPlayer(player, game.save);
+                    audio.PlayPickup();
+                }
+            }
+            if (ui.DrawButton(Rectangle{ px + 22.0f * s, py + 188.0f * s, pw - 44.0f * s, 42.0f * s },
+                              TextFormat("[X] +20 Mana Max (Nv.%d -> %.0f)  —  %d ouro", game.save.manaLevel, game.save.GetMaxMana(), manaCost),
+                              15.0f * s, Color{ 42, 52, 74, 235 }, Color{ 85, 165, 245, 210 })) {
+                if (game.save.bankGold >= manaCost) {
+                    game.save.bankGold -= manaCost;
+                    game.save.manaLevel++;
+                    game.save.Save();
+                    ApplyUpgradesToPlayer(player, game.save);
+                    audio.PlayPickup();
+                }
+            }
+            if (ui.DrawButton(Rectangle{ px + 22.0f * s, py + 238.0f * s, pw - 44.0f * s, 42.0f * s },
+                              TextFormat("[C] +20%% Dano (Nv.%d -> %.0f%%)  —  %d ouro", game.save.damageLevel, game.save.GetDamageMultiplier() * 100.0f, dmgCost),
+                              15.0f * s, Color{ 42, 52, 74, 235 }, Color{ 255, 185, 70, 210 })) {
+                if (game.save.bankGold >= dmgCost) {
+                    game.save.bankGold -= dmgCost;
+                    game.save.damageLevel++;
+                    game.save.Save();
+                    audio.PlayPickup();
+                }
+            }
+            if (ui.DrawButton(Rectangle{ px + 22.0f * s, py + 288.0f * s, pw - 44.0f * s, 42.0f * s },
+                              TextFormat("[B] +4 Slots Mochila (Nv.%d -> %d)  —  %d ouro", game.save.backpackLevel, game.save.GetBackpackMaxSlots(), bagCost),
+                              15.0f * s, Color{ 42, 52, 74, 235 }, Color{ 105, 225, 175, 210 })) {
+                if (game.save.bankGold >= bagCost && game.save.GetBackpackMaxSlots() < 24) {
+                    game.save.bankGold -= bagCost;
+                    game.save.backpackLevel++;
+                    game.save.Save();
+                    audio.PlayPickup();
+                }
+            }
         }
 
         // HUD de extração em partida
@@ -491,48 +573,48 @@ int main() {
             const int mins = static_cast<int>(game.collapseTimer) / 60;
             const int secs = static_cast<int>(game.collapseTimer) % 60;
             Color timerColor = (game.collapseTimer < 25.0f) ? Color{ 255, 95, 95, 255 } : Color{ 230, 240, 252, 255 };
-            ui.DrawPanel(Rectangle{ static_cast<float>(sw - 252), 14.0f, 238.0f, 88.0f }, Color{ 16, 22, 34, 200 }, Color{ 255, 255, 255, 95 }, 0.16f);
-            ui.DrawTextSmooth(TextFormat("Colapso  %02d:%02d", mins, secs), static_cast<float>(sw - 236), 24.0f, 18.0f, timerColor);
-            ui.DrawTextSmooth(TextFormat("Alarme: %d / 3", game.alarmLevel), static_cast<float>(sw - 236), 50.0f, 14.0f, (game.alarmLevel >= 2) ? Color{ 255, 130, 120, 255 } : LIGHTGRAY);
+            ui.DrawPanel(Rectangle{ static_cast<float>(sw) - 252.0f * s, 14.0f * s, 238.0f * s, 88.0f * s }, Color{ 16, 22, 34, 205 }, Color{ 255, 255, 255, 95 }, 0.16f);
+            ui.DrawTextSmooth(TextFormat("Colapso  %02d:%02d", mins, secs), static_cast<float>(sw) - 236.0f * s, 24.0f * s, 18.0f * s, timerColor);
+            ui.DrawTextSmooth(TextFormat("Alarme: %d / 3", game.alarmLevel), static_cast<float>(sw) - 236.0f * s, 50.0f * s, 14.0f * s, (game.alarmLevel >= 2) ? Color{ 255, 130, 120, 255 } : LIGHTGRAY);
             ui.DrawTextSmooth(TextFormat("Ouro: %d  |  Mochila: %d/%d", game.bagGold, static_cast<int>(game.backpack.items.size()), game.backpack.maxSlots),
-                              static_cast<float>(sw - 236), 72.0f, 13.0f, GOLD);
+                              static_cast<float>(sw) - 236.0f * s, 72.0f * s, 13.0f * s, GOLD);
 
-            if (game.openVaultIndex == -1 && !game.inventoryOpen && !mapExpanded) {
+            if (game.openVaultIndex == -1 && !game.inventoryOpen && !mapExpanded && pausePage == PausePage::None) {
                 if (game.nearClosedVault) {
-                    ui.DrawProgressBar(sw * 0.5f - 135.0f, sh - 120.0f, 270.0f, 16.0f, game.activeVaultProgress, GOLD, "Segure [F] para destrancar o cofre");
+                    ui.DrawProgressBar(sw * 0.5f - 135.0f * s, sh - 120.0f * s, 270.0f * s, 16.0f * s, game.activeVaultProgress, GOLD, "Segure [F] para destrancar o cofre");
                 } else if (game.nearOpenedVault) {
-                    float tw = ui.MeasureTextSmooth("Pressione [F] para abrir o cofre", 17.0f);
-                    ui.DrawPanel(Rectangle{ sw * 0.5f - tw * 0.5f - 16.0f, sh - 128.0f, tw + 32.0f, 34.0f }, Color{ 18, 24, 36, 215 }, GOLD, 0.3f);
-                    ui.DrawTextSmooth("Pressione [F] para abrir o cofre", sw * 0.5f - tw * 0.5f, sh - 119.0f, 17.0f, GOLD);
+                    float tw = ui.MeasureTextSmooth("Pressione [F] para abrir o cofre", 17.0f * s);
+                    ui.DrawPanel(Rectangle{ sw * 0.5f - tw * 0.5f - 16.0f * s, sh - 128.0f * s, tw + 32.0f * s, 34.0f * s }, Color{ 18, 24, 36, 215 }, GOLD, 0.3f);
+                    ui.DrawTextSmooth("Pressione [F] para abrir o cofre", sw * 0.5f - tw * 0.5f, sh - 119.0f * s, 17.0f * s, GOLD);
                 } else if (game.playerInPortal || game.extractProgress > 0.0f) {
-                    ui.DrawProgressBar(sw * 0.5f - 135.0f, sh - 120.0f, 270.0f, 16.0f, game.extractProgress, Color{ 70, 220, 250, 255 }, "Extraindo... permaneca no portal!");
+                    ui.DrawProgressBar(sw * 0.5f - 135.0f * s, sh - 120.0f * s, 270.0f * s, 16.0f * s, game.extractProgress, Color{ 70, 220, 250, 255 }, "Extraindo... permaneca no portal!");
                 }
             }
 
-            // UI em Grade: Cofre + Mochila
-            if (game.openVaultIndex != -1 || game.inventoryOpen) {
+            // UI em Grade: Cofre + Mochila (com botão Fechar clicável)
+            if ((game.openVaultIndex != -1 || game.inventoryOpen) && pausePage == PausePage::None) {
                 const bool hasVault = (game.openVaultIndex >= 0 && game.openVaultIndex < static_cast<int>(game.vaults.size()));
-                const float panelW = 340.0f;
-                const float panelH = 380.0f;
-                const float gap = 20.0f;
+                const float panelW = 350.0f * s;
+                const float panelH = 390.0f * s;
+                const float gap = 20.0f * s;
                 const float totalW = hasVault ? (panelW * 2.0f + gap) : panelW;
                 const float startX = sw * 0.5f - totalW * 0.5f;
                 const float startY = sh * 0.5f - panelH * 0.5f;
 
                 if (hasVault) {
                     Vault& v = game.vaults[game.openVaultIndex];
-                    ui.DrawPanel(Rectangle{ startX, startY, panelW, panelH }, Color{ 18, 24, 36, 238 }, GOLD, 0.06f);
-                    ui.DrawTextSmooth(v.isMain ? "COFRE PRINCIPAL" : "COFRE", startX + 16.0f, startY + 14.0f, 18.0f, GOLD);
-                    ui.DrawTextSmooth("Clique no item para pegar", startX + 16.0f, startY + 38.0f, 12.0f, LIGHTGRAY);
+                    ui.DrawPanel(Rectangle{ startX, startY, panelW, panelH }, Color{ 18, 24, 36, 240 }, GOLD, 0.05f);
+                    ui.DrawTextSmooth(v.isMain ? "COFRE PRINCIPAL" : "COFRE", startX + 16.0f * s, startY + 14.0f * s, 18.0f * s, GOLD);
+                    ui.DrawTextSmooth("Clique no item para pegar", startX + 16.0f * s, startY + 38.0f * s, 12.0f * s, LIGHTGRAY);
 
                     if (v.loot.empty()) {
-                        ui.DrawTextSmooth("(vazio)", startX + 16.0f, startY + 76.0f, 16.0f, GRAY);
+                        ui.DrawTextSmooth("(vazio)", startX + 16.0f * s, startY + 76.0f * s, 16.0f * s, GRAY);
                     } else {
-                        const float slotW = 148.0f, slotH = 64.0f, sg = 10.0f;
+                        const float slotW = 154.0f * s, slotH = 64.0f * s, sg = 10.0f * s;
                         for (int i = 0; i < static_cast<int>(v.loot.size()); ++i) {
                             int col = i % 2, row = i / 2;
-                            Rectangle slot{ startX + 16.0f + col * (slotW + sg), startY + 64.0f + row * (slotH + sg), slotW, slotH };
-                            if (DrawGridItemSlot(ui, slot, v.loot[i], "PEGAR")) {
+                            Rectangle slot{ startX + 16.0f * s + col * (slotW + sg), startY + 64.0f * s + row * (slotH + sg), slotW, slotH };
+                            if (DrawGridItemSlot(ui, slot, v.loot[i], "PEGAR", s)) {
                                 if (game.backpack.AddItem(v.loot[i].id, v.loot[i].quantity)) {
                                     audio.PlayPickup();
                                     v.loot.erase(v.loot.begin() + i);
@@ -546,20 +628,24 @@ int main() {
                 }
 
                 const float bx = hasVault ? (startX + panelW + gap) : startX;
-                ui.DrawPanel(Rectangle{ bx, startY, panelW, panelH }, Color{ 18, 24, 36, 238 }, SKYBLUE, 0.06f);
+                ui.DrawPanel(Rectangle{ bx, startY, panelW, panelH }, Color{ 18, 24, 36, 240 }, SKYBLUE, 0.05f);
                 ui.DrawTextSmooth(TextFormat("MOCHILA (%d/%d)", static_cast<int>(game.backpack.items.size()), game.backpack.maxSlots),
-                                  bx + 16.0f, startY + 14.0f, 18.0f, SKYBLUE);
-                ui.DrawTextSmooth("Clique para largar | [I]/[ESC] fechar", bx + 16.0f, startY + 38.0f, 12.0f, LIGHTGRAY);
+                                  bx + 16.0f * s, startY + 14.0f * s, 18.0f * s, SKYBLUE);
+                ui.DrawTextSmooth("Clique para largar", bx + 16.0f * s, startY + 38.0f * s, 12.0f * s, LIGHTGRAY);
+                if (ui.DrawButton(Rectangle{ bx + panelW - 88.0f * s, startY + 12.0f * s, 72.0f * s, 28.0f * s }, "Fechar", 12.0f * s, Color{ 58, 36, 42, 235 }, Color{ 220, 100, 110, 220 })) {
+                    game.openVaultIndex = -1;
+                    game.inventoryOpen = false;
+                }
 
                 if (game.backpack.items.empty()) {
-                    ui.DrawTextSmooth("(mochila vazia)", bx + 16.0f, startY + 76.0f, 16.0f, GRAY);
+                    ui.DrawTextSmooth("(mochila vazia)", bx + 16.0f * s, startY + 76.0f * s, 16.0f * s, GRAY);
                 } else {
-                    const float slotW = 148.0f, slotH = 64.0f, sg = 10.0f;
+                    const float slotW = 154.0f * s, slotH = 64.0f * s, sg = 10.0f * s;
                     for (int i = 0; i < static_cast<int>(game.backpack.items.size()); ++i) {
                         int col = i % 2, row = i / 2;
                         if (row >= 4) break;
-                        Rectangle slot{ bx + 16.0f + col * (slotW + sg), startY + 64.0f + row * (slotH + sg), slotW, slotH };
-                        if (DrawGridItemSlot(ui, slot, game.backpack.items[i], "LARGAR")) {
+                        Rectangle slot{ bx + 16.0f * s + col * (slotW + sg), startY + 64.0f * s + row * (slotH + sg), slotW, slotH };
+                        if (DrawGridItemSlot(ui, slot, game.backpack.items[i], "LARGAR", s)) {
                             game.backpack.RemoveAt(i);
                             break;
                         }
@@ -568,51 +654,134 @@ int main() {
             }
 
             // HUD inferior esquerdo: HP, Mana e Consumíveis rápidos
-            ui.DrawSmoothBar(16.0f, static_cast<float>(sh - 78), 232.0f, 22.0f, player.hp, player.maxHp, Color{ 218, 72, 78, 255 }, "HP");
-            ui.DrawSmoothBar(16.0f, static_cast<float>(sh - 50), 232.0f, 22.0f, player.mana, player.maxMana, Color{ 62, 148, 238, 255 }, "MANA");
+            ui.DrawSmoothBar(16.0f * s, sh - 80.0f * s, 236.0f * s, 24.0f * s, player.hp, player.maxHp, Color{ 218, 72, 78, 255 }, "HP");
+            ui.DrawSmoothBar(16.0f * s, sh - 50.0f * s, 236.0f * s, 24.0f * s, player.mana, player.maxMana, Color{ 62, 148, 238, 255 }, "MANA");
 
             int hpPotCount = game.backpack.CountItem(8);
             int mpPotCount = game.backpack.CountItem(9);
-            ui.DrawKeyPill(258.0f, static_cast<float>(sh - 78), "3", TextFormat("Vida x%d", hpPotCount));
-            ui.DrawKeyPill(258.0f, static_cast<float>(sh - 50), "4", TextFormat("Mana x%d", mpPotCount));
+            ui.DrawKeyPill(262.0f * s, sh - 80.0f * s, "3", TextFormat("Vida x%d", hpPotCount));
+            ui.DrawKeyPill(262.0f * s, sh - 50.0f * s, "4", TextFormat("Mana x%d", mpPotCount));
 
             // HUD inferior direito: Cards de habilidade
-            const float cw = 152.0f, ch = 50.0f;
-            const float cx = static_cast<float>(sw) - (cw * 3.0f + 20.0f + 16.0f);
-            const float cy = static_cast<float>(sh - 74);
+            const float cw = 156.0f * s, ch = 54.0f * s;
+            const float cx = static_cast<float>(sw) - (cw * 3.0f + 20.0f * s + 16.0f * s);
+            const float cy = static_cast<float>(sh) - 78.0f * s;
             ui.DrawAbilityCard(cx, cy, cw, ch, "LMB", MagicSystem::GetPrimaryName(player.activeClass), magic.primaryCooldown, magic.primaryMaxCooldown);
-            ui.DrawAbilityCard(cx + cw + 10.0f, cy, cw, ch, "Q", MagicSystem::GetUtility1Name(player.activeClass), magic.utility1Cooldown, magic.utility1MaxCooldown);
-            ui.DrawAbilityCard(cx + (cw + 10.0f) * 2.0f, cy, cw, ch, "E", MagicSystem::GetUtility2Name(player.activeClass), magic.utility2Cooldown, magic.utility2MaxCooldown);
+            ui.DrawAbilityCard(cx + cw + 10.0f * s, cy, cw, ch, "Q", MagicSystem::GetUtility1Name(player.activeClass), magic.utility1Cooldown, magic.utility1MaxCooldown);
+            ui.DrawAbilityCard(cx + (cw + 10.0f * s) * 2.0f, cy, cw, ch, "E", MagicSystem::GetUtility2Name(player.activeClass), magic.utility2Cooldown, magic.utility2MaxCooldown);
         }
 
         // Mapa expandido ([M]) — sem travar controles nem mouse!
-        if (mapExpanded && (isHub || game.phase == RunPhase::Playing)) {
+        if (mapExpanded && pausePage == PausePage::None && (isHub || game.phase == RunPhase::Playing)) {
             const float mw = static_cast<float>(sw) * 0.62f;
             const float mh = static_cast<float>(sh) * 0.62f;
             ui.DrawMapWidget(Rectangle{ (sw - mw) * 0.5f, (sh - mh) * 0.5f, mw, mh },
                              activeWorld, player, game, &net.GetRemotePlayers(), isHub, true);
         }
 
-        // Tela de fim de run
-        if (game.phase == RunPhase::Extracted || game.phase == RunPhase::Defeated) {
-            DrawRectangle(0, 0, sw, sh, Color{ 10, 14, 22, 165 });
+        // Tela de fim de run (botões clicáveis!)
+        if ((game.phase == RunPhase::Extracted || game.phase == RunPhase::Defeated) && pausePage == PausePage::None) {
+            DrawRectangle(0, 0, sw, sh, Color{ 10, 14, 22, 170 });
             const bool won = (game.phase == RunPhase::Extracted);
             const char* title = won ? "EXTRAIDO!" : "DERROTADO";
             Color titleColor = won ? Color{ 90, 235, 195, 255 } : Color{ 255, 90, 95, 255 };
-            float tw = ui.MeasureTextSmooth(title, 52.0f);
-            ui.DrawTextSmooth(title, sw * 0.5f - tw * 0.5f, sh * 0.5f - 78.0f, 52.0f, titleColor);
+            float tw = ui.MeasureTextSmooth(title, 52.0f * s);
+            ui.DrawTextSmooth(title, sw * 0.5f - tw * 0.5f, sh * 0.5f - 96.0f * s, 52.0f * s, titleColor);
 
             const char* summary = won
                 ? TextFormat("Saque salvo: %d ouro  |  %d itens  |  Banco: %d",
                              game.bagGold, static_cast<int>(game.backpack.items.size()), game.save.bankGold)
                 : TextFormat("Saque perdido: %d ouro  |  %d itens  |  Banco: %d",
                              game.bagGold, static_cast<int>(game.backpack.items.size()), game.save.bankGold);
-            float swText = ui.MeasureTextSmooth(summary, 22.0f);
-            ui.DrawTextSmooth(summary, sw * 0.5f - swText * 0.5f, sh * 0.5f - 10.0f, 22.0f, WHITE);
+            float swText = ui.MeasureTextSmooth(summary, 22.0f * s);
+            ui.DrawTextSmooth(summary, sw * 0.5f - swText * 0.5f, sh * 0.5f - 28.0f * s, 22.0f * s, WHITE);
 
-            const char* retry = "[R] Nova Run   |   [H] Ir para o Esconderijo   |   Alt+Q Sair";
-            float rw = ui.MeasureTextSmooth(retry, 20.0f);
-            ui.DrawTextSmooth(retry, sw * 0.5f - rw * 0.5f, sh * 0.5f + 36.0f, 20.0f, GOLD);
+            const float bw = 180.0f * s, bh = 44.0f * s, bg = 16.0f * s;
+            const float bx = sw * 0.5f - (bw * 3.0f + bg * 2.0f) * 0.5f;
+            const float by = sh * 0.5f + 26.0f * s;
+            if (ui.DrawButton(Rectangle{ bx, by, bw, bh }, "[R] Nova Run", 16.0f * s, Color{ 38, 78, 66, 235 }, Color{ 90, 235, 195, 220 })) {
+                ResetEntireRun(player, magic, game, true);
+            }
+            if (ui.DrawButton(Rectangle{ bx + bw + bg, by, bw, bh }, "[H] Esconderijo", 16.0f * s, Color{ 38, 52, 82, 235 }, SKYBLUE)) {
+                hubStation = HubStation::None;
+                ResetEntireRun(player, magic, game, false);
+            }
+            if (ui.DrawButton(Rectangle{ bx + (bw + bg) * 2.0f, by, bw, bh }, "Sair do Jogo", 16.0f * s, Color{ 78, 36, 44, 235 }, Color{ 235, 95, 105, 220 })) {
+                game.save.Save();
+                shouldQuit = true;
+            }
+        }
+
+        // === MENU ESC ===
+        if (pausePage != PausePage::None) {
+            DrawRectangle(0, 0, sw, sh, Color{ 8, 12, 20, 175 });
+            const float pw = 420.0f * s;
+            const float ph = (pausePage == PausePage::Main) ? (290.0f * s) : (360.0f * s);
+            const float px = sw * 0.5f - pw * 0.5f;
+            const float py = sh * 0.5f - ph * 0.5f;
+            ui.DrawPanel(Rectangle{ px, py, pw, ph }, Color{ 20, 26, 40, 246 }, Color{ 110, 195, 250, 220 }, 0.06f);
+
+            if (pausePage == PausePage::Main) {
+                float tw = ui.MeasureTextSmooth("MENU", 28.0f * s);
+                ui.DrawTextSmooth("MENU", sw * 0.5f - tw * 0.5f, py + 24.0f * s, 28.0f * s, GOLD);
+
+                if (ui.DrawButton(Rectangle{ px + 40.0f * s, py + 82.0f * s, pw - 80.0f * s, 48.0f * s },
+                                  "Voltar ao Jogo", 18.0f * s, Color{ 38, 72, 62, 240 }, Color{ 100, 235, 190, 220 })) {
+                    pausePage = PausePage::None;
+                }
+                if (ui.DrawButton(Rectangle{ px + 40.0f * s, py + 144.0f * s, pw - 80.0f * s, 48.0f * s },
+                                  "Configuracoes", 18.0f * s, Color{ 38, 52, 78, 240 }, SKYBLUE)) {
+                    pausePage = PausePage::Settings;
+                }
+                if (ui.DrawButton(Rectangle{ px + 40.0f * s, py + 206.0f * s, pw - 80.0f * s, 48.0f * s },
+                                  "Sair do Jogo (Salvar)", 18.0f * s, Color{ 82, 36, 44, 240 }, Color{ 235, 95, 105, 220 })) {
+                    game.save.Save();
+                    shouldQuit = true;
+                }
+            } else {
+                float tw = ui.MeasureTextSmooth("CONFIGURACOES", 24.0f * s);
+                ui.DrawTextSmooth("CONFIGURACOES", sw * 0.5f - tw * 0.5f, py + 20.0f * s, 24.0f * s, SKYBLUE);
+
+                // Gráficos: Tela Cheia
+                if (ui.DrawButton(Rectangle{ px + 32.0f * s, py + 72.0f * s, pw - 64.0f * s, 42.0f * s },
+                                  TextFormat("Tela Cheia: %s", IsWindowFullscreen() ? "LIGADA" : "DESLIGADA"),
+                                  16.0f * s, Color{ 38, 50, 72, 240 }, Color{ 140, 195, 240, 200 })) {
+                    ToggleFullscreen();
+                }
+
+                // Gráficos: FPS Alvo
+                if (ui.DrawButton(Rectangle{ px + 32.0f * s, py + 126.0f * s, pw - 64.0f * s, 42.0f * s },
+                                  TextFormat("FPS Alvo: %s", fpsLabels[fpsPresetIndex]),
+                                  16.0f * s, Color{ 38, 50, 72, 240 }, Color{ 140, 195, 240, 200 })) {
+                    fpsPresetIndex = (fpsPresetIndex + 1) % 4;
+                    SetTargetFPS(fpsPresets[fpsPresetIndex]);
+                }
+
+                // Gráficos: HUD Debug
+                if (ui.DrawButton(Rectangle{ px + 32.0f * s, py + 180.0f * s, pw - 64.0f * s, 42.0f * s },
+                                  TextFormat("HUD Debug [F3]: %s", showDebugHud ? "LIGADO" : "DESLIGADO"),
+                                  16.0f * s, Color{ 38, 50, 72, 240 }, Color{ 140, 195, 240, 200 })) {
+                    showDebugHud = !showDebugHud;
+                }
+
+                // Sons: Volume
+                ui.DrawTextSmooth(TextFormat("Volume Geral: %d%%", static_cast<int>(masterVolume * 100.0f + 0.5f)),
+                                  px + 34.0f * s, py + 236.0f * s, 15.0f * s, WHITE);
+                if (ui.DrawButton(Rectangle{ px + 32.0f * s, py + 260.0f * s, 50.0f * s, 32.0f * s }, "-", 18.0f * s, Color{ 44, 54, 74, 240 }, SKYBLUE)) {
+                    masterVolume = std::max(0.0f, masterVolume - 0.1f);
+                    SetMasterVolume(masterVolume);
+                }
+                ui.DrawSmoothBar(px + 92.0f * s, py + 264.0f * s, pw - 184.0f * s, 24.0f * s, masterVolume * 100.0f, 100.0f, Color{ 85, 210, 165, 255 }, "VOL");
+                if (ui.DrawButton(Rectangle{ px + pw - 82.0f * s, py + 260.0f * s, 50.0f * s, 32.0f * s }, "+", 18.0f * s, Color{ 44, 54, 74, 240 }, SKYBLUE)) {
+                    masterVolume = std::min(1.0f, masterVolume + 0.1f);
+                    SetMasterVolume(masterVolume);
+                }
+
+                if (ui.DrawButton(Rectangle{ px + 40.0f * s, py + 306.0f * s, pw - 80.0f * s, 40.0f * s },
+                                  "Voltar", 16.0f * s, Color{ 44, 54, 74, 240 }, GOLD)) {
+                    pausePage = PausePage::Main;
+                }
+            }
         }
 
         EndDrawing();

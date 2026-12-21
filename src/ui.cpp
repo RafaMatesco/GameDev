@@ -17,7 +17,7 @@ void UIManager::Init() {
 
     for (const char* path : candidatePaths) {
         if (FileExists(path)) {
-            font_ = LoadFontEx(path, 32, nullptr, 250);
+            font_ = LoadFontEx(path, 48, nullptr, 250);
             if (font_.texture.id > 0) {
                 SetTextureFilter(font_.texture, TEXTURE_FILTER_BILINEAR);
                 customFontLoaded_ = true;
@@ -48,9 +48,33 @@ float UIManager::MeasureTextSmooth(const char* text, float size) const {
     return MeasureTextEx(font_, text, size, spacing).x;
 }
 
+float UIManager::GetUIScale(int screenHeight) {
+    float s = static_cast<float>(screenHeight) / 720.0f;
+    if (s < 0.85f) s = 0.85f;
+    if (s > 1.75f) s = 1.75f;
+    return s;
+}
+
 void UIManager::DrawPanel(Rectangle rect, Color bg, Color border, float roundness) const {
     DrawRectangleRounded(rect, roundness, 8, bg);
-    DrawRectangleRoundedLinesEx(rect, roundness, 8, 1.4f, border);
+    DrawRectangleRoundedLinesEx(rect, roundness, 8, 1.5f, border);
+}
+
+bool UIManager::DrawButton(Rectangle rect, const char* label, float fontSize, Color bg, Color border, Color textColor) const {
+    Vector2 mouse = GetMousePosition();
+    bool hovered = CheckCollisionPointRec(mouse, rect);
+    Color fill = hovered
+        ? Color{ static_cast<unsigned char>(bg.r < 225 ? bg.r + 24 : 255),
+                 static_cast<unsigned char>(bg.g < 225 ? bg.g + 24 : 255),
+                 static_cast<unsigned char>(bg.b < 225 ? bg.b + 24 : 255),
+                 bg.a }
+        : bg;
+    DrawRectangleRounded(rect, 0.22f, 8, fill);
+    DrawRectangleRoundedLinesEx(rect, 0.22f, 8, hovered ? 2.0f : 1.3f, hovered ? GOLD : border);
+
+    float tw = MeasureTextSmooth(label, fontSize);
+    DrawTextSmooth(label, rect.x + (rect.width - tw) * 0.5f, rect.y + (rect.height - fontSize) * 0.5f, fontSize, textColor);
+    return hovered && IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
 }
 
 void UIManager::DrawSmoothBar(float x, float y, float width, float height, float value, float maxValue, Color fillColor, const char* label) const {

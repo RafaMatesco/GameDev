@@ -17,10 +17,12 @@ public:
     float MeasureTextSmooth(const char* text, float size) const;
 
     void DrawPanel(Rectangle rect, Color bg, Color border, float roundness = 0.14f) const;
+    bool DrawButton(Rectangle rect, const char* label, float fontSize, Color bg, Color border, Color textColor = WHITE) const;
     void DrawSmoothBar(float x, float y, float width, float height, float value, float maxValue, Color fillColor, const char* label) const;
     void DrawProgressBar(float x, float y, float width, float height, float ratio, Color fillColor, const char* label) const;
     void DrawKeyPill(float x, float y, const char* key, const char* label) const;
     void DrawAbilityCard(float x, float y, float width, float height, const char* key, const char* name, float cd, float maxCd) const;
+    static float GetUIScale(int screenHeight);
 
     // Desenha minimapa ou mapa expandido ([M]) focado no jogador sem travar controles.
     void DrawMapWidget(Rectangle rect, const World& world, const Player& player, const ExtractionState& game,
