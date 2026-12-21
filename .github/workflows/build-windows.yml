@@ -1,0 +1,26 @@
+name: Build Windows
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure CMake
+        run: cmake -B build -S .
+
+      - name: Build Release
+        run: cmake --build build --config Release
+
+      - name: Upload ArcaneHeist.exe
+        uses: actions/upload-artifact@v4
+        with:
+          name: ArcaneHeist-Windows
+          path: build/Release/ArcaneHeist.exe
