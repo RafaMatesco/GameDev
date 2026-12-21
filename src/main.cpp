@@ -45,8 +45,17 @@ int main() {
         std::fprintf(stderr, "Aviso: falha ao inicializar ENet.\n");
     }
 
-    SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_WINDOW_RESIZABLE);
+    SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_WINDOW_RESIZABLE | FLAG_WINDOW_MAXIMIZED);
     InitWindow(1280, 720, "Arcane Heist - Phase 2");
+    {
+        const int monitor = GetCurrentMonitor();
+        const int monW = GetMonitorWidth(monitor);
+        const int monH = GetMonitorHeight(monitor);
+        if (monW > 0 && monH > 0) {
+            SetWindowSize(monW, monH);
+        }
+        MaximizeWindow();
+    }
     SetExitKey(KEY_NULL); // evita fechar ao apertar ESC sem querer
     SetTargetFPS(0);      // destravado para testar 144+ FPS
     DisableCursor();
@@ -58,6 +67,7 @@ int main() {
     renderer.Init();
 
     CameraModeView viewMode = CameraModeView::ThirdPerson;
+    bool showDebugHud = true;
     bool shouldQuit = false;
 
     while (!WindowShouldClose() && !shouldQuit) {
@@ -69,6 +79,9 @@ int main() {
         }
         if (IsKeyPressed(KEY_F11) || (altHeld && IsKeyPressed(KEY_ENTER))) {
             ToggleFullscreen();
+        }
+        if (IsKeyPressed(KEY_F3)) {
+            showDebugHud = !showDebugHud;
         }
         if (IsKeyPressed(KEY_V)) {
             viewMode = (viewMode == CameraModeView::FirstPerson)
@@ -112,19 +125,23 @@ int main() {
         // Mira simples no centro
         DrawCircle(sw / 2, sh / 2, 3.0f, Color{ 255, 255, 255, 220 });
 
-        // HUD superior (debug leve)
+        // FPS sempre visível
         DrawText(TextFormat("FPS: %d", GetFPS()), 16, 16, 20, DARKBLUE);
-        DrawText(
-            TextFormat("Camera: %s [V] | Classe: %s [1/2]",
-                       viewMode == CameraModeView::FirstPerson ? "1P" : "3P",
-                       MagicSystem::GetClassName(player.activeClass)),
-            16, 42, 18, BLACK
-        );
-        DrawText("LMB: atacar | Q/E: habilidades | F11: tela cheia | Alt+Q: sair", 16, 68, 16, DARKGRAY);
-        DrawText(
-            TextFormat("ENet: %s", enetOk ? "OK" : "ERRO"),
-            16, 92, 16, enetOk ? DARKGREEN : RED
-        );
+
+        // HUD de debug (alternada com F3)
+        if (showDebugHud) {
+            DrawText(
+                TextFormat("Camera: %s [V] | Classe: %s [1/2]",
+                           viewMode == CameraModeView::FirstPerson ? "1P" : "3P",
+                           MagicSystem::GetClassName(player.activeClass)),
+                16, 42, 18, BLACK
+            );
+            DrawText("LMB: atacar | Q/E: habilidades | F3: debug HUD | F11: tela cheia | Alt+Q: sair", 16, 68, 16, DARKGRAY);
+            DrawText(
+                TextFormat("ENet: %s", enetOk ? "OK" : "ERRO"),
+                16, 92, 16, enetOk ? DARKGREEN : RED
+            );
+        }
 
         // HUD inferior (vida, mana e cooldowns)
         const int barX = 16;
