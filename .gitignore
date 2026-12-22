@@ -9,3 +9,7 @@ out/
 CMakeUserPresets.json
 save.dat
 saves/
+*.log
+KayKit_*/
+assets/KayKit_*/
+assets/kenney_*/

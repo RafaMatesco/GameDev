@@ -89,6 +89,14 @@ enum class RunModifier {
     GoldenVaults     // recompensas de cofre aumentadas
 };
 
+struct DamageNumber {
+    Vector3 position{};
+    float amount = 0.0f;
+    Color color{ WHITE };
+    float lifetime = 0.85f;
+    float maxLifetime = 0.85f;
+};
+
 struct ExtractionState {
     RunPhase phase = RunPhase::MainMenu;
     ContractId activeContract = ContractId::WindRuins;
@@ -97,6 +105,13 @@ struct ExtractionState {
     std::vector<Enemy> enemies;
     std::vector<EnemyProjectile> enemyProjectiles;
     std::vector<KillFeedEntry> killFeed;
+    std::vector<DamageNumber> damageNumbers;
+
+    float hitmarkerTimer = 0.0f;
+    bool hitmarkerKill = false;
+    bool hitSoundPending = false;
+    float screenShakeTimer = 0.0f;
+    float screenShakeIntensity = 0.0f;
 
     SaveData save{};
     Inventory backpack{};
@@ -125,6 +140,8 @@ struct ExtractionState {
     void Update(Player& player, const World& world, MagicSystem& magic, float dt);
     void ShowMessage(const char* msg, float duration = 2.5f);
     void AddKillFeed(const char* msg, Color color = WHITE);
+    void TriggerHitFeedback(const Vector3& pos, float damage, Color color, bool killed);
+    void AddScreenShake(float intensity, float duration);
     void SpawnEnemy(EnemyKind kind, const Vector3& a, const Vector3& b);
     static const char* GetContractName(ContractId id);
     static const char* GetModifierName(RunModifier mod);

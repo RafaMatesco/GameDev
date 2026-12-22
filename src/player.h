@@ -18,14 +18,25 @@ struct Player {
     float maxHp = 100.0f;
     float mana = 100.0f;
     float maxMana = 100.0f;
+    float stamina = 100.0f;
+    float maxStamina = 100.0f;
+    float staminaRegenDelay = 0.0f;
+    bool staminaExhausted = false;
     float impulseTimer = 0.0f;
 
     static constexpr float kHeight = 1.8f;
     static constexpr float kEyeHeight = 1.55f;
     static constexpr float kRadius = 0.45f;
-    static constexpr float kWalkSpeed = 6.5f;
-    static constexpr float kSprintSpeed = 10.5f;
-    static constexpr float kJumpSpeed = 8.4f;
+    static constexpr float kWalkSpeed = 4.6f;
+    static constexpr float kSprintSpeed = 7.2f;
+    static constexpr float kStaminaDrain = 26.0f;
+    static constexpr float kStaminaRegen = 22.0f;
+    static constexpr float kStartAccel = 24.0f;
+    static constexpr float kTurnAccel = 28.0f;
+    static constexpr float kCruiseAccel = 32.0f;
+    static constexpr float kDecel = 36.0f;
+    static constexpr float kAirControl = 0.40f;
+    static constexpr float kJumpSpeed = 8.2f;
     static constexpr float kGravity = 20.0f;
     static constexpr float kManaRegen = 14.0f;
 

@@ -9,6 +9,7 @@ public:
     void Shutdown();
 
     void PlayCast(ClassType type);
+    void PlayHit(bool isKill = false);
     void PlayPickup();
     void PlayVaultOpen();
     void PlayExtract();
@@ -30,6 +31,7 @@ private:
     bool ready_ = false;
     Sound castFire_{};
     Sound castGravity_{};
+    Sound hit_{};
     Sound pickup_{};
     Sound vaultOpen_{};
     Sound extract_{};

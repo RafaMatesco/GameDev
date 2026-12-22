@@ -19,6 +19,7 @@ struct RemotePlayer {
     float yaw = 0.0f;
     float pitch = 0.0f;
     ClassType activeClass = ClassType::FireMage;
+    uint8_t animState = 0;
     bool isHub = true;
     uint32_t partyId = 0;
     char clanTag[8]{};
@@ -32,6 +33,7 @@ struct RemoteSpellEvent {
     Vector3 origin{};
     Vector3 dir{};
     ClassType activeClass = ClassType::FireMage;
+    uint8_t animState = 0;
     bool isHub = true;
 };
 
@@ -39,6 +41,20 @@ struct RemoteHitEvent {
     uint32_t attackerId = 0;
     uint32_t targetId = 0;
     float damage = 0.0f;
+};
+
+struct TacticalPing {
+    uint32_t senderId = 0;
+    Vector3 position{};
+    bool isHub = true;
+    char senderName[20]{};
+    float lifetime = 6.0f;
+};
+
+struct NetEnemySync {
+    float x = 0.0f, y = 0.0f, z = 0.0f;
+    float hp = 0.0f;
+    uint8_t alive = 0;
 };
 
 class NetManager {
@@ -54,9 +70,13 @@ public:
     void Disconnect();
 
     void Update(float dt);
-    void SendLocalState(const Vector3& pos, float yaw, float pitch, ClassType activeClass, bool isHub);
+    void SendLocalState(const Vector3& pos, float yaw, float pitch, ClassType activeClass, bool isHub, uint8_t animState = 0);
     void SendSpellCast(uint8_t spellKind, const Vector3& origin, const Vector3& dir, ClassType activeClass, bool isHub);
     void SendPvPHit(uint32_t targetId, float damage);
+    void SendPing(const Vector3& pos, bool isHub);
+    void SendWorldSync(const std::vector<NetEnemySync>& enemies, uint16_t vaultOpenedMask);
+    bool ConsumeWorldSync(std::vector<NetEnemySync>& outEnemies, uint16_t& outVaultMask);
+    const std::vector<TacticalPing>& GetActivePings() const { return activePings_; }
 
     void SetPartyId(uint32_t id) { localPartyId_ = id; }
     uint32_t GetPartyId() const { return localPartyId_; }
@@ -87,4 +107,8 @@ private:
     std::unordered_map<uint32_t, RemotePlayer> remotePlayers_;
     std::vector<RemoteSpellEvent> spellEvents_;
     std::vector<RemoteHitEvent> hitEvents_;
+    std::vector<TacticalPing> activePings_;
+    bool hasWorldSync_ = false;
+    std::vector<NetEnemySync> pendingEnemySync_;
+    uint16_t pendingVaultMask_ = 0;
 };

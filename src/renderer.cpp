@@ -1,6 +1,29 @@
 #include "renderer.h"
 #include "raymath.h"
 
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+
+static std::string ResolveAssetPath(const char* relPath) {
+    if (FileExists(relPath)) return relPath;
+
+    const std::string parent2 = std::string("../../") + relPath;
+    if (FileExists(parent2.c_str())) return parent2;
+
+    const char* appDir = GetApplicationDirectory();
+    if (appDir && appDir[0] != '\0') {
+        const std::string inApp = std::string(appDir) + relPath;
+        if (FileExists(inApp.c_str())) return inApp;
+
+        const std::string appParent2 = std::string(appDir) + "../../" + relPath;
+        if (FileExists(appParent2.c_str())) return appParent2;
+    }
+    return {};
+}
+
 // GLSL 330 embutido para não depender de caminho externo ao executar o binário.
 static constexpr const char* kToonVertexShader = R"(
 #version 330
@@ -15,12 +38,14 @@ uniform mat4 matModel;
 uniform mat4 matNormal;
 
 out vec3 fragPosition;
+out vec2 fragTexCoord;
 out vec3 fragNormal;
 out vec4 fragColor;
 
 void main() {
     vec4 worldPos = matModel * vec4(vertexPosition, 1.0);
     fragPosition = worldPos.xyz;
+    fragTexCoord = vertexTexCoord;
     fragNormal = normalize(vec3(matNormal * vec4(vertexNormal, 0.0)));
     fragColor = vertexColor;
     gl_Position = mvp * vec4(vertexPosition, 1.0);
@@ -33,9 +58,11 @@ static constexpr const char* kToonFragmentShader = R"(
 #version 330
 
 in vec3 fragPosition;
+in vec2 fragTexCoord;
 in vec3 fragNormal;
 in vec4 fragColor;
 
+uniform sampler2D texture0;
 uniform vec4 colDiffuse;
 uniform vec3 viewPos;
 uniform vec3 lightDir;
@@ -64,12 +91,195 @@ void main() {
     float rim = 1.0 - max(dot(N, V), 0.0);
     float rimFactor = smoothstep(0.68, 0.92, rim) * 0.14;
 
-    vec3 baseColor = fragColor.rgb * colDiffuse.rgb;
+    vec4 texelColor = texture(texture0, fragTexCoord);
+    vec3 baseColor = texelColor.rgb * fragColor.rgb * colDiffuse.rgb;
     vec3 color = baseColor * toon * lightTint + vec3(rimFactor);
 
-    finalColor = vec4(color, fragColor.a * colDiffuse.a);
+    // Neblina atmosférica suave de distância para sensação de altura nas ilhas flutuantes
+    float dist = length(viewPos - fragPosition);
+    float fogFactor = smoothstep(55.0, 145.0, dist) * 0.65;
+    vec3 fogColor = vec3(0.62, 0.78, 0.92);
+    color = mix(color, fogColor, fogFactor);
+
+    finalColor = vec4(color, texelColor.a * fragColor.a * colDiffuse.a);
 }
 )";
+
+static const ModelAnimation* FindAnimByName(const ModelAnimation* anims, int count, const char* name) {
+    if (!anims || count <= 0 || !name) return nullptr;
+    for (int i = 0; i < count; ++i) {
+        if (std::strcmp(anims[i].name, name) == 0) {
+            return &anims[i];
+        }
+    }
+    return nullptr;
+}
+
+bool Renderer::RemapAnimationToModel(const Model& model, const ModelAnimation& src, ModelAnimation& dst) {
+    if (model.boneCount <= 0 || src.boneCount <= 0 || src.frameCount <= 0 || !model.bones || !src.bones || !src.framePoses) {
+        return false;
+    }
+
+    dst = {};
+    dst.boneCount = model.boneCount;
+    dst.frameCount = src.frameCount;
+    std::strncpy(dst.name, src.name, sizeof(dst.name) - 1);
+    dst.bones = static_cast<BoneInfo*>(RL_CALLOC(dst.boneCount, sizeof(BoneInfo)));
+    dst.framePoses = static_cast<Transform**>(RL_CALLOC(dst.frameCount, sizeof(Transform*)));
+
+    std::vector<int> srcIndexForModelBone(model.boneCount, -1);
+    for (int i = 0; i < model.boneCount; ++i) {
+        dst.bones[i] = model.bones[i];
+        for (int j = 0; j < src.boneCount; ++j) {
+            if (std::strcmp(model.bones[i].name, src.bones[j].name) == 0) {
+                srcIndexForModelBone[i] = j;
+                break;
+            }
+        }
+    }
+
+    for (int f = 0; f < dst.frameCount; ++f) {
+        dst.framePoses[f] = static_cast<Transform*>(RL_CALLOC(dst.boneCount, sizeof(Transform)));
+        for (int i = 0; i < dst.boneCount; ++i) {
+            int j = srcIndexForModelBone[i];
+            if (j >= 0) {
+                dst.framePoses[f][i] = src.framePoses[f][j];
+            } else if (model.bindPose) {
+                dst.framePoses[f][i] = model.bindPose[i];
+            } else {
+                dst.framePoses[f][i] = Transform{ { 0, 0, 0 }, QuaternionIdentity(), { 1, 1, 1 } };
+            }
+        }
+    }
+
+    return true;
+}
+
+void Renderer::UnloadRemappedAnimation(ModelAnimation& anim) {
+    if (anim.framePoses) {
+        for (int f = 0; f < anim.frameCount; ++f) {
+            RL_FREE(anim.framePoses[f]);
+        }
+        RL_FREE(anim.framePoses);
+        anim.framePoses = nullptr;
+    }
+    if (anim.bones) {
+        RL_FREE(anim.bones);
+        anim.bones = nullptr;
+    }
+    anim.boneCount = 0;
+    anim.frameCount = 0;
+}
+
+void Renderer::LoadRigModel(RigKind kind, const char* modelPath,
+                            const ModelAnimation* generalAnims, int generalCount,
+                            const ModelAnimation* moveAnims, int moveCount,
+                            const ModelAnimation* rangedAnims, int rangedCount) {
+    const std::string resolved = ResolveAssetPath(modelPath);
+    if (resolved.empty()) return;
+
+    AnimatedRigModel& rig = playerRigs_[static_cast<size_t>(kind)];
+    rig.model = LoadModel(resolved.c_str());
+    rig.loaded = (rig.model.meshCount > 0);
+    if (!rig.loaded) return;
+
+    if (shaderReady_) {
+        for (int i = 0; i < rig.model.materialCount; ++i) {
+            rig.model.materials[i].shader = toonShader_;
+        }
+    }
+
+    auto bindAnim = [&](AnimState state, const ModelAnimation* src) {
+        if (!src) return;
+        size_t idx = static_cast<size_t>(state);
+        if (RemapAnimationToModel(rig.model, *src, rig.anims[idx])) {
+            rig.hasAnim[idx] = true;
+        }
+    };
+
+    const ModelAnimation* castAnim = FindAnimByName(rangedAnims, rangedCount, "Ranged_Magic_Shoot");
+    if (!castAnim) castAnim = FindAnimByName(generalAnims, generalCount, "Throw");
+
+    bindAnim(AnimState::Idle, FindAnimByName(generalAnims, generalCount, "Idle_A"));
+    bindAnim(AnimState::Run,  FindAnimByName(moveAnims, moveCount, "Running_A"));
+    bindAnim(AnimState::Jump, FindAnimByName(moveAnims, moveCount, "Jump_Idle"));
+    bindAnim(AnimState::Cast, castAnim);
+    bindAnim(AnimState::Walk, FindAnimByName(moveAnims, moveCount, "Walking_A"));
+    bindAnim(AnimState::Hit,  FindAnimByName(generalAnims, generalCount, "Hit_A"));
+
+    // Marca meshes ligados ao osso "head" (cabeça, chapéu, elmo, máscara) para ocultar em 1P local
+    // e corrige meshes sem skinning (ex.: capacete/capuz/chapéu de esqueletos) para evitar crash no UpdateModelAnimation.
+    rig.hideIn1P.assign(rig.model.meshCount, false);
+    int headBoneIdx = -1;
+    int chestBoneIdx = -1;
+    rig.handSlotBoneIdx = -1;
+    for (int b = 0; b < rig.model.boneCount; ++b) {
+        if (std::strcmp(rig.model.bones[b].name, "head") == 0) {
+            headBoneIdx = b;
+        } else if (std::strcmp(rig.model.bones[b].name, "chest") == 0) {
+            chestBoneIdx = b;
+        } else if (std::strcmp(rig.model.bones[b].name, "handslot.r") == 0) {
+            rig.handSlotBoneIdx = b;
+        }
+    }
+
+    for (int m = 0; m < rig.model.meshCount; ++m) {
+        Mesh& mesh = rig.model.meshes[m];
+        if (mesh.vertexCount <= 0) continue;
+
+        if (!mesh.boneIds || !mesh.boneWeights) {
+            BoundingBox bb = GetMeshBoundingBox(mesh);
+            unsigned char attachBone = 0;
+            if (bb.min.y > 1.25f && headBoneIdx >= 0) {
+                attachBone = static_cast<unsigned char>(headBoneIdx);
+            } else if (chestBoneIdx >= 0) {
+                attachBone = static_cast<unsigned char>(chestBoneIdx);
+            }
+
+            if (!mesh.boneIds) {
+                mesh.boneIds = static_cast<unsigned char*>(RL_CALLOC(mesh.vertexCount * 4, sizeof(unsigned char)));
+                for (int v = 0; v < mesh.vertexCount; ++v) {
+                    mesh.boneIds[v * 4] = attachBone;
+                }
+            }
+            if (!mesh.boneWeights) {
+                mesh.boneWeights = static_cast<float*>(RL_CALLOC(mesh.vertexCount * 4, sizeof(float)));
+                for (int v = 0; v < mesh.vertexCount; ++v) {
+                    mesh.boneWeights[v * 4] = 1.0f;
+                }
+            }
+            if (!mesh.animVertices && mesh.vertices) {
+                mesh.animVertices = static_cast<float*>(RL_CALLOC(mesh.vertexCount * 3, sizeof(float)));
+                std::memcpy(mesh.animVertices, mesh.vertices, mesh.vertexCount * 3 * sizeof(float));
+            }
+            if (!mesh.animNormals && mesh.normals) {
+                mesh.animNormals = static_cast<float*>(RL_CALLOC(mesh.vertexCount * 3, sizeof(float)));
+                std::memcpy(mesh.animNormals, mesh.normals, mesh.vertexCount * 3 * sizeof(float));
+            }
+            if (!mesh.boneMatrices && rig.model.boneCount > 0) {
+                mesh.boneMatrices = static_cast<Matrix*>(RL_CALLOC(rig.model.boneCount, sizeof(Matrix)));
+                for (int b = 0; b < rig.model.boneCount; ++b) {
+                    mesh.boneMatrices[b] = MatrixIdentity();
+                }
+            }
+        }
+    }
+    if (headBoneIdx >= 0) {
+        for (int m = 0; m < rig.model.meshCount; ++m) {
+            const Mesh& mesh = rig.model.meshes[m];
+            if (!mesh.boneIds || mesh.vertexCount <= 0) continue;
+            int headVerts = 0;
+            for (int v = 0; v < mesh.vertexCount; ++v) {
+                if (mesh.boneIds[v * 4] == headBoneIdx) {
+                    ++headVerts;
+                }
+            }
+            if (headVerts * 2 >= mesh.vertexCount) {
+                rig.hideIn1P[m] = true;
+            }
+        }
+    }
+}
 
 void Renderer::Init() {
     toonShader_ = LoadShaderFromMemory(kToonVertexShader, kToonFragmentShader);
@@ -104,22 +314,114 @@ void Renderer::Init() {
     UnloadImage(img);
     atlasReady_ = (atlasTexture_.id > 0);
 
-    // Suporte opcional a modelo .glb externo (se colocado em assets/player.glb)
-    if (FileExists("assets/player.glb")) {
-        customPlayerModel_ = LoadModel("assets/player.glb");
-        hasCustomPlayerModel_ = (customPlayerModel_.meshCount > 0);
-        if (hasCustomPlayerModel_ && shaderReady_) {
-            for (int i = 0; i < customPlayerModel_.materialCount; ++i) {
-                customPlayerModel_.materials[i].shader = toonShader_;
-            }
+    // Carrega animações compartilhadas do Rig_Medium (KayKit Adventurers)
+    int generalAnimCount = 0;
+    const std::string generalPath = ResolveAssetPath("assets/animations/Rig_Medium_General.glb");
+    ModelAnimation* generalAnims = !generalPath.empty()
+        ? LoadModelAnimations(generalPath.c_str(), &generalAnimCount)
+        : nullptr;
+    int moveAnimCount = 0;
+    const std::string movePath = ResolveAssetPath("assets/animations/Rig_Medium_MovementBasic.glb");
+    ModelAnimation* moveAnims = !movePath.empty()
+        ? LoadModelAnimations(movePath.c_str(), &moveAnimCount)
+        : nullptr;
+    int rangedAnimCount = 0;
+    const std::string rangedPath = ResolveAssetPath("assets/animations/Rig_Medium_CombatRanged.glb");
+    ModelAnimation* rangedAnims = !rangedPath.empty()
+        ? LoadModelAnimations(rangedPath.c_str(), &rangedAnimCount)
+        : nullptr;
+
+    LoadRigModel(RigKind::Mage,            "assets/models/mage.glb",             generalAnims, generalAnimCount, moveAnims, moveAnimCount, rangedAnims, rangedAnimCount);
+    LoadRigModel(RigKind::Knight,          "assets/models/knight.glb",           generalAnims, generalAnimCount, moveAnims, moveAnimCount, rangedAnims, rangedAnimCount);
+    LoadRigModel(RigKind::Rogue,           "assets/models/rogue.glb",            generalAnims, generalAnimCount, moveAnims, moveAnimCount, rangedAnims, rangedAnimCount);
+    LoadRigModel(RigKind::Ranger,          "assets/models/ranger.glb",           generalAnims, generalAnimCount, moveAnims, moveAnimCount, rangedAnims, rangedAnimCount);
+    LoadRigModel(RigKind::SkeletonWarrior, "assets/models/skeleton_warrior.glb", generalAnims, generalAnimCount, moveAnims, moveAnimCount, rangedAnims, rangedAnimCount);
+    LoadRigModel(RigKind::SkeletonRogue,   "assets/models/skeleton_rogue.glb",   generalAnims, generalAnimCount, moveAnims, moveAnimCount, rangedAnims, rangedAnimCount);
+    LoadRigModel(RigKind::SkeletonMage,    "assets/models/skeleton_mage.glb",    generalAnims, generalAnimCount, moveAnims, moveAnimCount, rangedAnims, rangedAnimCount);
+
+    // Armas / focos mágicos das classes
+    LoadWeaponModel(WeaponKind::Staff,  "assets/weapons/staff.gltf");
+    LoadWeaponModel(WeaponKind::Sword,  "assets/weapons/sword_1handed.gltf");
+    LoadWeaponModel(WeaponKind::Dagger, "assets/weapons/dagger.gltf");
+    LoadWeaponModel(WeaponKind::Wand,   "assets/weapons/wand.gltf");
+
+    // Props 3D de Dungeon e Natureza (cofres, pilares, colunas, mesas, árvores, pedras, arbustos)
+    LoadPropModel(PropKind::Chest,        "assets/props/chest.gltf");
+    LoadPropModel(PropKind::ChestGold,    "assets/props/chest_gold.gltf");
+    LoadPropModel(PropKind::Pillar,       "assets/props/pillar_decorated.gltf");
+    LoadPropModel(PropKind::Column,       "assets/props/column.gltf");
+    LoadPropModel(PropKind::TableForge,   "assets/props/table_medium_decorated_A.gltf");
+    LoadPropModel(PropKind::TableAlchemy, "assets/props/table_small_decorated_A.gltf");
+    LoadPropModel(PropKind::Barrel,       "assets/props/barrel_large_decorated.gltf");
+    LoadPropModel(PropKind::Crates,       "assets/props/crates_stacked.gltf");
+    LoadPropModel(PropKind::Banner,       "assets/props/banner_blue.gltf");
+    LoadPropModel(PropKind::Torch,        "assets/props/torch_lit.gltf");
+    LoadPropModel(PropKind::Tree1,        "assets/props/Tree_1_A_Color1.gltf");
+    LoadPropModel(PropKind::Tree2,        "assets/props/Tree_2_A_Color1.gltf");
+    LoadPropModel(PropKind::Rock1,        "assets/props/Rock_1_A_Color1.gltf");
+    LoadPropModel(PropKind::Rock2,        "assets/props/Rock_2_A_Color1.gltf");
+    LoadPropModel(PropKind::Bush,         "assets/props/Bush_1_A_Color1.gltf");
+
+    // Fallback: se o usuário colocar um assets/player.glb avulso
+    if (!playerRigs_[static_cast<size_t>(RigKind::Mage)].loaded) {
+        LoadRigModel(RigKind::Mage, "assets/player.glb", generalAnims, generalAnimCount, moveAnims, moveAnimCount, rangedAnims, rangedAnimCount);
+    }
+
+    if (generalAnims) UnloadModelAnimations(generalAnims, generalAnimCount);
+    if (moveAnims) UnloadModelAnimations(moveAnims, moveAnimCount);
+    if (rangedAnims) UnloadModelAnimations(rangedAnims, rangedAnimCount);
+}
+
+void Renderer::LoadWeaponModel(WeaponKind kind, const char* modelPath) {
+    const std::string resolved = ResolveAssetPath(modelPath);
+    if (resolved.empty()) return;
+    size_t idx = static_cast<size_t>(kind);
+    weaponModels_[idx] = LoadModel(resolved.c_str());
+    weaponLoaded_[idx] = (weaponModels_[idx].meshCount > 0);
+    if (weaponLoaded_[idx] && shaderReady_) {
+        for (int i = 0; i < weaponModels_[idx].materialCount; ++i) {
+            weaponModels_[idx].materials[i].shader = toonShader_;
+        }
+    }
+}
+
+void Renderer::LoadPropModel(PropKind kind, const char* modelPath) {
+    const std::string resolved = ResolveAssetPath(modelPath);
+    if (resolved.empty()) return;
+    size_t idx = static_cast<size_t>(kind);
+    propModels_[idx] = LoadModel(resolved.c_str());
+    propLoaded_[idx] = (propModels_[idx].meshCount > 0);
+    if (propLoaded_[idx] && shaderReady_) {
+        for (int i = 0; i < propModels_[idx].materialCount; ++i) {
+            propModels_[idx].materials[i].shader = toonShader_;
         }
     }
 }
 
 void Renderer::Shutdown() {
-    if (hasCustomPlayerModel_) {
-        UnloadModel(customPlayerModel_);
-        hasCustomPlayerModel_ = false;
+    for (size_t i = 0; i < static_cast<size_t>(PropKind::Count); ++i) {
+        if (propLoaded_[i]) {
+            UnloadModel(propModels_[i]);
+            propLoaded_[i] = false;
+        }
+    }
+    for (size_t i = 0; i < static_cast<size_t>(WeaponKind::Count); ++i) {
+        if (weaponLoaded_[i]) {
+            UnloadModel(weaponModels_[i]);
+            weaponLoaded_[i] = false;
+        }
+    }
+    for (auto& rig : playerRigs_) {
+        for (size_t i = 0; i < static_cast<size_t>(AnimState::Count); ++i) {
+            if (rig.hasAnim[i]) {
+                UnloadRemappedAnimation(rig.anims[i]);
+                rig.hasAnim[i] = false;
+            }
+        }
+        if (rig.loaded) {
+            UnloadModel(rig.model);
+            rig.loaded = false;
+        }
     }
     if (atlasReady_) {
         UnloadTexture(atlasTexture_);
@@ -133,7 +435,8 @@ void Renderer::Shutdown() {
 
 void Renderer::DrawScene(const World& world, const Player& player, const MagicSystem& magic, const ExtractionState& game,
                          const Camera3D& camera, bool drawPlayerModel,
-                         const std::unordered_map<uint32_t, RemotePlayer>* remotePlayers, bool isHub) {
+                         const std::unordered_map<uint32_t, RemotePlayer>* remotePlayers, bool isHub,
+                         bool isFirstPerson) {
     if (shaderReady_) {
         float viewValues[3] = { camera.position.x, camera.position.y, camera.position.z };
         SetShaderValue(toonShader_, viewPosLoc_, viewValues, SHADER_UNIFORM_VEC3);
@@ -145,23 +448,123 @@ void Renderer::DrawScene(const World& world, const Player& player, const MagicSy
     for (const auto& block : world.blocks) {
         if (block.kind == BlockKind::Portal) {
             DrawCylinder(block.center, block.size.x * 0.5f, block.size.x * 0.5f, block.size.y, 24, block.color);
-            // Arco de pedra do portal
-            float archX = block.size.x * 0.52f;
-            DrawCube(Vector3{ block.center.x - archX, block.center.y + 1.8f, block.center.z }, 0.55f, 3.6f, 0.55f, Color{ 125, 140, 162, 255 });
-            DrawCube(Vector3{ block.center.x + archX, block.center.y + 1.8f, block.center.z }, 0.55f, 3.6f, 0.55f, Color{ 125, 140, 162, 255 });
-            DrawCube(Vector3{ block.center.x, block.center.y + 3.6f, block.center.z }, block.size.x + 1.1f, 0.55f, 0.65f, Color{ 148, 164, 186, 255 });
+            // Arco de pedra do portal (colunas 3D KayKit com fallback procedural)
+            float archX = block.size.x * 0.54f;
+            if (propLoaded_[static_cast<size_t>(PropKind::Column)]) {
+                const Model& col = propModels_[static_cast<size_t>(PropKind::Column)];
+                DrawModelEx(col, Vector3{ block.center.x - archX, block.center.y, block.center.z },
+                            Vector3{ 0.0f, 1.0f, 0.0f }, 0.0f, Vector3{ 0.85f, 0.95f, 0.85f }, WHITE);
+                DrawModelEx(col, Vector3{ block.center.x + archX, block.center.y, block.center.z },
+                            Vector3{ 0.0f, 1.0f, 0.0f }, 0.0f, Vector3{ 0.85f, 0.95f, 0.85f }, WHITE);
+            } else {
+                DrawCube(Vector3{ block.center.x - archX, block.center.y + 1.8f, block.center.z }, 0.55f, 3.6f, 0.55f, Color{ 125, 140, 162, 255 });
+                DrawCube(Vector3{ block.center.x + archX, block.center.y + 1.8f, block.center.z }, 0.55f, 3.6f, 0.55f, Color{ 125, 140, 162, 255 });
+            }
+            DrawCube(Vector3{ block.center.x, block.center.y + 3.65f, block.center.z }, block.size.x + 1.2f, 0.50f, 0.65f, Color{ 148, 164, 186, 255 });
+            if (propLoaded_[static_cast<size_t>(PropKind::Torch)]) {
+                const Model& torch = propModels_[static_cast<size_t>(PropKind::Torch)];
+                DrawModelEx(torch, Vector3{ block.center.x - archX, block.center.y + 2.35f, block.center.z + 0.55f },
+                            Vector3{ 0, 1, 0 }, 0.0f, Vector3{ 0.9f, 0.9f, 0.9f }, WHITE);
+                DrawModelEx(torch, Vector3{ block.center.x + archX, block.center.y + 2.35f, block.center.z + 0.55f },
+                            Vector3{ 0, 1, 0 }, 0.0f, Vector3{ 0.9f, 0.9f, 0.9f }, WHITE);
+            }
+        } else if (block.kind == BlockKind::Solid && block.size.y >= 3.0f &&
+                   block.size.x <= 2.8f && block.size.z <= 2.8f &&
+                   propLoaded_[static_cast<size_t>(PropKind::Pillar)]) {
+            // Pilares 3D KayKit escalados para o tamanho do colisor
+            const Model& pil = propModels_[static_cast<size_t>(PropKind::Pillar)];
+            float baseY = block.center.y - block.size.y * 0.5f;
+            Vector3 sc{ block.size.x * 0.55f, block.size.y * 0.25f, block.size.z * 0.55f };
+            DrawModelEx(pil, Vector3{ block.center.x, baseY, block.center.z },
+                        Vector3{ 0.0f, 1.0f, 0.0f }, 0.0f, sc, WHITE);
         } else {
             DrawCubeV(block.center, block.size, block.color);
             if (block.kind == BlockKind::Solid && block.size.y >= 3.0f) {
-                // Capitel no topo de pilares
+                // Capitel no topo de paredes/pilares largos
                 DrawCube(Vector3{ block.center.x, block.center.y + block.size.y * 0.5f + 0.18f, block.center.z },
                          block.size.x + 0.35f, 0.35f, block.size.z + 0.35f, Color{ 178, 192, 210, 255 });
             }
         }
     }
 
-    // Cofres detalhados (corpo + tampa + fecho dourado)
+    // Decoração 3D do Esconderijo (Hub)
+    if (isHub) {
+        if (propLoaded_[static_cast<size_t>(PropKind::ChestGold)]) {
+            DrawModelEx(propModels_[static_cast<size_t>(PropKind::ChestGold)],
+                        Vector3{ -6.0f, 1.10f, -3.0f }, Vector3{ 0, 1, 0 }, 35.0f, Vector3{ 0.9f, 0.9f, 0.9f }, WHITE);
+        }
+        if (propLoaded_[static_cast<size_t>(PropKind::TableForge)]) {
+            DrawModelEx(propModels_[static_cast<size_t>(PropKind::TableForge)],
+                        Vector3{ 6.0f, 0.0f, -1.2f }, Vector3{ 0, 1, 0 }, 180.0f, Vector3{ 0.85f, 0.85f, 0.85f }, WHITE);
+        }
+        if (propLoaded_[static_cast<size_t>(PropKind::TableAlchemy)]) {
+            DrawModelEx(propModels_[static_cast<size_t>(PropKind::TableAlchemy)],
+                        Vector3{ -8.8f, 0.0f, 2.2f }, Vector3{ 0, 1, 0 }, 90.0f, Vector3{ 0.95f, 0.95f, 0.95f }, WHITE);
+        }
+        if (propLoaded_[static_cast<size_t>(PropKind::Barrel)]) {
+            DrawModelEx(propModels_[static_cast<size_t>(PropKind::Barrel)],
+                        Vector3{ -9.2f, 0.0f, -5.2f }, Vector3{ 0, 1, 0 }, 20.0f, Vector3{ 0.9f, 0.9f, 0.9f }, WHITE);
+            DrawModelEx(propModels_[static_cast<size_t>(PropKind::Barrel)],
+                        Vector3{ 9.0f, 0.0f, -5.5f }, Vector3{ 0, 1, 0 }, -15.0f, Vector3{ 0.9f, 0.9f, 0.9f }, WHITE);
+        }
+        if (propLoaded_[static_cast<size_t>(PropKind::Crates)]) {
+            DrawModelEx(propModels_[static_cast<size_t>(PropKind::Crates)],
+                        Vector3{ -8.5f, 0.0f, -6.5f }, Vector3{ 0, 1, 0 }, 12.0f, Vector3{ 0.85f, 0.85f, 0.85f }, WHITE);
+        }
+        if (propLoaded_[static_cast<size_t>(PropKind::Banner)]) {
+            DrawModelEx(propModels_[static_cast<size_t>(PropKind::Banner)],
+                        Vector3{ -3.8f, 0.0f, -9.2f }, Vector3{ 0, 1, 0 }, 0.0f, Vector3{ 0.85f, 0.85f, 0.85f }, WHITE);
+            DrawModelEx(propModels_[static_cast<size_t>(PropKind::Banner)],
+                        Vector3{  3.8f, 0.0f, -9.2f }, Vector3{ 0, 1, 0 }, 0.0f, Vector3{ 0.85f, 0.85f, 0.85f }, WHITE);
+        }
+        // Natureza estilizada nas bordas do Hub
+        if (propLoaded_[static_cast<size_t>(PropKind::Tree1)]) {
+            DrawModelEx(propModels_[static_cast<size_t>(PropKind::Tree1)], Vector3{ -11.5f, 0.0f, -9.5f }, Vector3{ 0, 1, 0 }, 25.0f, Vector3{ 1.1f, 1.1f, 1.1f }, WHITE);
+            DrawModelEx(propModels_[static_cast<size_t>(PropKind::Tree1)], Vector3{  11.5f, 0.0f, -9.0f }, Vector3{ 0, 1, 0 }, 110.0f, Vector3{ 1.0f, 1.0f, 1.0f }, WHITE);
+        }
+        if (propLoaded_[static_cast<size_t>(PropKind::Tree2)]) {
+            DrawModelEx(propModels_[static_cast<size_t>(PropKind::Tree2)], Vector3{ -11.2f, 0.0f, 9.2f }, Vector3{ 0, 1, 0 }, 60.0f, Vector3{ 1.0f, 1.0f, 1.0f }, WHITE);
+            DrawModelEx(propModels_[static_cast<size_t>(PropKind::Tree2)], Vector3{  11.0f, 0.0f, 8.8f }, Vector3{ 0, 1, 0 }, -40.0f, Vector3{ 1.05f, 1.05f, 1.05f }, WHITE);
+        }
+        if (propLoaded_[static_cast<size_t>(PropKind::Rock1)]) {
+            DrawModelEx(propModels_[static_cast<size_t>(PropKind::Rock1)], Vector3{ -10.5f, 0.0f, -7.8f }, Vector3{ 0, 1, 0 }, 15.0f, Vector3{ 1.2f, 1.2f, 1.2f }, WHITE);
+            DrawModelEx(propModels_[static_cast<size_t>(PropKind::Rock1)], Vector3{  10.8f, 0.0f,  6.5f }, Vector3{ 0, 1, 0 }, 85.0f, Vector3{ 1.0f, 1.0f, 1.0f }, WHITE);
+        }
+        if (propLoaded_[static_cast<size_t>(PropKind::Bush)]) {
+            DrawModelEx(propModels_[static_cast<size_t>(PropKind::Bush)], Vector3{ -9.8f, 0.0f,  8.2f }, Vector3{ 0, 1, 0 }, 0.0f, Vector3{ 1.1f, 1.1f, 1.1f }, WHITE);
+            DrawModelEx(propModels_[static_cast<size_t>(PropKind::Bush)], Vector3{  9.6f, 0.0f, -7.6f }, Vector3{ 0, 1, 0 }, 45.0f, Vector3{ 1.0f, 1.0f, 1.0f }, WHITE);
+        }
+    } else {
+        // Natureza nas bordas da ilha principal durante contratos
+        if (propLoaded_[static_cast<size_t>(PropKind::Tree1)]) {
+            DrawModelEx(propModels_[static_cast<size_t>(PropKind::Tree1)], Vector3{ -15.5f, 0.0f, -14.0f }, Vector3{ 0, 1, 0 }, 20.0f, Vector3{ 1.15f, 1.15f, 1.15f }, WHITE);
+            DrawModelEx(propModels_[static_cast<size_t>(PropKind::Tree1)], Vector3{  15.5f, 0.0f, -13.5f }, Vector3{ 0, 1, 0 }, 140.0f, Vector3{ 1.05f, 1.05f, 1.05f }, WHITE);
+        }
+        if (propLoaded_[static_cast<size_t>(PropKind::Tree2)]) {
+            DrawModelEx(propModels_[static_cast<size_t>(PropKind::Tree2)], Vector3{ -14.8f, 0.0f,  13.2f }, Vector3{ 0, 1, 0 }, 75.0f, Vector3{ 1.05f, 1.05f, 1.05f }, WHITE);
+            DrawModelEx(propModels_[static_cast<size_t>(PropKind::Tree2)], Vector3{  14.8f, 0.0f,  12.8f }, Vector3{ 0, 1, 0 }, -55.0f, Vector3{ 1.1f, 1.1f, 1.1f }, WHITE);
+        }
+        if (propLoaded_[static_cast<size_t>(PropKind::Rock2)]) {
+            DrawModelEx(propModels_[static_cast<size_t>(PropKind::Rock2)], Vector3{ -13.5f, 0.0f, -12.0f }, Vector3{ 0, 1, 0 }, 30.0f, Vector3{ 1.1f, 1.1f, 1.1f }, WHITE);
+            DrawModelEx(propModels_[static_cast<size_t>(PropKind::Rock2)], Vector3{  13.8f, 0.0f,  10.5f }, Vector3{ 0, 1, 0 }, 110.0f, Vector3{ 1.0f, 1.0f, 1.0f }, WHITE);
+        }
+        if (propLoaded_[static_cast<size_t>(PropKind::Bush)]) {
+            DrawModelEx(propModels_[static_cast<size_t>(PropKind::Bush)], Vector3{ -13.2f, 0.0f,  11.8f }, Vector3{ 0, 1, 0 }, 15.0f, Vector3{ 1.15f, 1.15f, 1.15f }, WHITE);
+            DrawModelEx(propModels_[static_cast<size_t>(PropKind::Bush)], Vector3{  13.5f, 0.0f, -11.5f }, Vector3{ 0, 1, 0 }, 95.0f, Vector3{ 1.1f, 1.1f, 1.1f }, WHITE);
+        }
+    }
+
+    // Cofres 3D KayKit (com fallback procedural)
     for (const auto& v : game.vaults) {
+        PropKind ck = v.isMain ? PropKind::ChestGold : PropKind::Chest;
+        if (propLoaded_[static_cast<size_t>(ck)]) {
+            float sc = v.isMain ? 1.15f : 0.82f;
+            Color tint = v.opened ? Color{ 130, 135, 145, 255 } : WHITE;
+            Vector3 cPos{ v.position.x, v.position.y - 0.35f, v.position.z };
+            DrawModelEx(propModels_[static_cast<size_t>(ck)], cPos,
+                        Vector3{ 0.0f, 1.0f, 0.0f }, 0.0f, Vector3{ sc, sc, sc }, tint);
+            continue;
+        }
         float s = v.isMain ? 1.45f : 0.95f;
         Color bodyC = v.opened ? Color{ 92, 95, 102, 255 } : Color{ 138, 86, 42, 255 };
         Color trimC = v.opened ? Color{ 125, 128, 134, 255 } : (v.isMain ? Color{ 252, 200, 58, 255 } : Color{ 238, 178, 72, 255 });
@@ -171,9 +574,51 @@ void Renderer::DrawScene(const World& world, const Player& player, const MagicSy
         DrawCube(Vector3Add(v.position, Vector3{ 0.0f, 0.05f, s * 0.41f }), s * 0.22f, s * 0.24f, 0.12f, GOLD);
     }
 
-    // Guardas / Golens com silhuetas únicas (Sentry, Scout, Brute)
-    for (const auto& e : game.enemies) {
+    // Guardas / Esqueletos 3D animados (Sentry, Scout, Brute) com fallback procedural
+    for (size_t ei = 0; ei < game.enemies.size(); ++ei) {
+        const auto& e = game.enemies[ei];
         if (!e.alive) continue;
+
+        RigKind eRigKind = RigKind::SkeletonWarrior;
+        float eScale = 0.85f;
+        Color eTint = WHITE;
+        if (e.kind == EnemyKind::Scout) {
+            eRigKind = RigKind::SkeletonRogue;
+            eScale = 0.72f;
+        } else if (e.kind == EnemyKind::Brute) {
+            eRigKind = RigKind::SkeletonMage;
+            eScale = 1.22f;
+            eTint = Color{ 215, 170, 255, 255 };
+        }
+        if (e.hitFlashTimer > 0.0f) {
+            eTint = Color{ 255, 130, 130, 255 };
+        }
+
+        AnimatedRigModel& eRig = playerRigs_[static_cast<size_t>(eRigKind)];
+        if (eRig.loaded) {
+            AnimState eAnim = (e.hitFlashTimer > 0.0f) ? AnimState::Hit
+                            : (e.kind == EnemyKind::Scout) ? AnimState::Run
+                            : AnimState::Walk;
+            size_t aIdx = static_cast<size_t>(eAnim);
+            if (!eRig.hasAnim[aIdx]) aIdx = static_cast<size_t>(AnimState::Idle);
+            if (eRig.hasAnim[aIdx]) {
+                const ModelAnimation& anim = eRig.anims[aIdx];
+                float phase = time * (e.kind == EnemyKind::Brute ? 20.0f : 28.0f) + static_cast<float>(ei) * 7.0f;
+                int frame = static_cast<int>(phase) % anim.frameCount;
+                UpdateModelAnimation(eRig.model, anim, frame);
+            }
+
+            Vector3 lookTarget = (Vector3Distance(e.position, player.position) < 22.0f)
+                ? player.position
+                : (e.goingToB ? e.patrolB : e.patrolA);
+            float dx = lookTarget.x - e.position.x;
+            float dz = lookTarget.z - e.position.z;
+            float rotDeg = std::atan2(dx, dz) * RAD2DEG;
+            DrawModelEx(eRig.model, e.position, Vector3{ 0.0f, 1.0f, 0.0f }, rotDeg,
+                        Vector3{ eScale, eScale, eScale }, eTint);
+            continue;
+        }
+
         Color baseBody = { 182, 62, 74, 255 };
         Color baseHead = { 95, 38, 48, 255 };
         float bodyW = 0.9f, bodyH = 1.35f, bodyD = 0.7f;
@@ -214,38 +659,140 @@ void Renderer::DrawScene(const World& world, const Player& player, const MagicSy
         }
     }
 
-    auto drawStylizedCharacter = [&](const Vector3& pos, float yaw, ClassType cls, bool isRemote) {
+    // Atualiza estado de animação do jogador local
+    const float dt = GetFrameTime();
+    const bool primaryTriggered = (magic.primaryCooldown > prevPrimaryCd_ + 0.05f);
+    const bool utilityTriggered = (magic.utility1Cooldown > prevUtility1Cd_ + 0.05f) ||
+                                  (magic.utility2Cooldown > prevUtility2Cd_ + 0.05f);
+    if (primaryTriggered || utilityTriggered) {
+        float targetDur = primaryTriggered
+            ? std::clamp(magic.primaryMaxCooldown, 0.22f, 0.55f)
+            : 0.42f;
+        castAnimDuration_ = targetDur;
+        castAnimTimer_ = targetDur;
+        localAnimState_ = AnimState::Cast;
+        localAnimTime_ = 0.0f;
+    }
+    prevPrimaryCd_ = magic.primaryCooldown;
+    prevUtility1Cd_ = magic.utility1Cooldown;
+    prevUtility2Cd_ = magic.utility2Cooldown;
+    if (castAnimTimer_ > 0.0f) {
+        castAnimTimer_ = std::max(0.0f, castAnimTimer_ - dt);
+    }
+
+    float horizSpeed = std::sqrt(player.velocity.x * player.velocity.x + player.velocity.z * player.velocity.z);
+    AnimState desiredAnim = AnimState::Idle;
+    if (castAnimTimer_ > 0.0f) {
+        desiredAnim = AnimState::Cast;
+    } else if (!player.grounded) {
+        desiredAnim = AnimState::Jump;
+    } else if (horizSpeed > 5.4f) {
+        desiredAnim = AnimState::Run;
+    } else if (horizSpeed > 0.35f) {
+        desiredAnim = AnimState::Walk;
+    }
+
+    if (desiredAnim != localAnimState_) {
+        localAnimState_ = desiredAnim;
+        localAnimTime_ = 0.0f;
+    } else if (localAnimState_ != AnimState::Cast) {
+        float speedMult = (localAnimState_ == AnimState::Run) ? (0.85f + horizSpeed * 0.06f) : 1.0f;
+        localAnimTime_ += dt * speedMult;
+    }
+
+    auto drawStylizedCharacter = [&](const Vector3& pos, float yaw, ClassType cls, bool isRemote, AnimState animState, float animTime) {
         Color robeColor{ 218, 92, 54, 255 };
         Color accentColor{ 255, 165, 65, 255 };
+        Color modelTint = WHITE;
+        RigKind rigKind = RigKind::Mage;
+        WeaponKind weaponKind = WeaponKind::Staff;
         switch (cls) {
             case ClassType::FireMage:
-                robeColor = { 218, 92, 54, 255 }; accentColor = { 255, 165, 65, 255 }; break;
+                robeColor = { 218, 92, 54, 255 }; accentColor = { 255, 165, 65, 255 };
+                rigKind = RigKind::Mage; weaponKind = WeaponKind::Staff; modelTint = WHITE; break;
             case ClassType::GravityWarrior:
-                robeColor = { 122, 74, 206, 255 }; accentColor = { 195, 115, 255, 255 }; break;
+                robeColor = { 122, 74, 206, 255 }; accentColor = { 195, 115, 255, 255 };
+                rigKind = RigKind::Knight; weaponKind = WeaponKind::Sword; modelTint = WHITE; break;
             case ClassType::ShadowWarlock:
-                robeColor = { 54, 42, 82, 255 }; accentColor = { 155, 90, 225, 255 }; break;
+                robeColor = { 54, 42, 82, 255 }; accentColor = { 155, 90, 225, 255 };
+                rigKind = RigKind::Rogue; weaponKind = WeaponKind::Dagger; modelTint = WHITE; break;
             case ClassType::WindDruid:
-                robeColor = { 58, 158, 108, 255 }; accentColor = { 125, 240, 175, 255 }; break;
+                robeColor = { 58, 158, 108, 255 }; accentColor = { 125, 240, 175, 255 };
+                rigKind = RigKind::Ranger; weaponKind = WeaponKind::Staff; modelTint = WHITE; break;
             case ClassType::SpaceSorcerer:
-                robeColor = { 48, 128, 212, 255 }; accentColor = { 110, 232, 255, 255 }; break;
+                robeColor = { 48, 128, 212, 255 }; accentColor = { 110, 232, 255, 255 };
+                rigKind = RigKind::Mage; weaponKind = WeaponKind::Wand; modelTint = Color{ 200, 225, 255, 255 }; break;
         }
-        (void)isRemote;
 
         Vector3 right{ std::cos(yaw), 0.0f, std::sin(yaw) };
         Vector3 bodyCenter = Vector3Add(pos, Vector3{ 0.0f, 0.85f, 0.0f });
-        DrawCapsule(
-            Vector3Add(pos, Vector3{ 0.0f, 0.35f, 0.0f }),
-            Vector3Add(pos, Vector3{ 0.0f, 1.32f, 0.0f }),
-            Player::kRadius * 0.95f,
-            10, 6, robeColor
-        );
-        // Ombreiras
-        DrawSphere(Vector3Add(bodyCenter, Vector3Add(Vector3Scale(right, -0.42f), Vector3{ 0.0f, 0.36f, 0.0f })), 0.22f, accentColor);
-        DrawSphere(Vector3Add(bodyCenter, Vector3Add(Vector3Scale(right,  0.42f), Vector3{ 0.0f, 0.36f, 0.0f })), 0.22f, accentColor);
-        // Cabeça + capuz/chapéu estilizado
-        Vector3 headPos = Vector3Add(bodyCenter, Vector3{ 0.0f, 0.72f, 0.0f });
-        DrawSphere(headPos, 0.27f, Color{ 245, 220, 195, 255 });
-        DrawCylinder(Vector3Add(headPos, Vector3{ 0.0f, 0.22f, 0.0f }), 0.34f, 0.06f, 0.42f, 10, robeColor);
+
+        AnimatedRigModel& rig = playerRigs_[static_cast<size_t>(rigKind)];
+        if (rig.loaded) {
+            size_t aIdx = static_cast<size_t>(animState);
+            if (!rig.hasAnim[aIdx]) aIdx = static_cast<size_t>(AnimState::Idle);
+            int animFrame = 0;
+            if (rig.hasAnim[aIdx]) {
+                const ModelAnimation& anim = rig.anims[aIdx];
+                if (!isRemote && animState == AnimState::Cast && castAnimDuration_ > 0.0f && anim.frameCount > 1) {
+                    float progress = std::clamp(1.0f - (castAnimTimer_ / castAnimDuration_), 0.0f, 1.0f);
+                    animFrame = static_cast<int>(progress * static_cast<float>(anim.frameCount - 1));
+                } else {
+                    animFrame = static_cast<int>(animTime * 30.0f) % anim.frameCount;
+                }
+                UpdateModelAnimation(rig.model, anim, animFrame);
+            }
+            constexpr float kModelScale = 0.82f;
+            float rotDeg = 180.0f - yaw * RAD2DEG;
+            Matrix matScale = MatrixScale(kModelScale, kModelScale, kModelScale);
+            Matrix matRot = MatrixRotateY(rotDeg * DEG2RAD);
+            Matrix matTrans = MatrixTranslate(pos.x, pos.y, pos.z);
+            Matrix charWorld = MatrixMultiply(MatrixMultiply(matScale, matRot), matTrans);
+
+            if (!isRemote && isFirstPerson) {
+                // Em 1P local, desenha corpo/braços/pernas omitindo cabeça/chapéu/elmo para zero clipping
+                Matrix matTransform = MatrixMultiply(rig.model.transform, charWorld);
+                for (int m = 0; m < rig.model.meshCount; ++m) {
+                    if (m < static_cast<int>(rig.hideIn1P.size()) && rig.hideIn1P[m]) continue;
+                    Material mat = rig.model.materials[rig.model.meshMaterial[m]];
+                    mat.maps[MATERIAL_MAP_DIFFUSE].color = modelTint;
+                    DrawMesh(rig.model.meshes[m], mat, matTransform);
+                }
+            } else {
+                DrawModelEx(rig.model, pos, Vector3{ 0.0f, 1.0f, 0.0f }, rotDeg,
+                            Vector3{ kModelScale, kModelScale, kModelScale }, modelTint);
+            }
+
+            // Anexa arma/foco mágico da classe ao osso handslot.r
+            size_t wIdx = static_cast<size_t>(weaponKind);
+            if (weaponLoaded_[wIdx] && rig.handSlotBoneIdx >= 0 && rig.hasAnim[aIdx]) {
+                const Transform& bt = rig.anims[aIdx].framePoses[animFrame][rig.handSlotBoneIdx];
+                Matrix boneMat = MatrixMultiply(
+                    MatrixMultiply(MatrixScale(bt.scale.x, bt.scale.y, bt.scale.z), QuaternionToMatrix(bt.rotation)),
+                    MatrixTranslate(bt.translation.x, bt.translation.y, bt.translation.z)
+                );
+                Matrix weaponWorld = MatrixMultiply(boneMat, charWorld);
+                const Model& wm = weaponModels_[wIdx];
+                for (int m = 0; m < wm.meshCount; ++m) {
+                    DrawMesh(wm.meshes[m], wm.materials[wm.meshMaterial[m]], weaponWorld);
+                }
+            }
+        } else {
+            DrawCapsule(
+                Vector3Add(pos, Vector3{ 0.0f, 0.35f, 0.0f }),
+                Vector3Add(pos, Vector3{ 0.0f, 1.32f, 0.0f }),
+                Player::kRadius * 0.95f,
+                10, 6, robeColor
+            );
+            // Ombreiras
+            DrawSphere(Vector3Add(bodyCenter, Vector3Add(Vector3Scale(right, -0.42f), Vector3{ 0.0f, 0.36f, 0.0f })), 0.22f, accentColor);
+            DrawSphere(Vector3Add(bodyCenter, Vector3Add(Vector3Scale(right,  0.42f), Vector3{ 0.0f, 0.36f, 0.0f })), 0.22f, accentColor);
+            // Cabeça + capuz/chapéu estilizado
+            Vector3 headPos = Vector3Add(bodyCenter, Vector3{ 0.0f, 0.72f, 0.0f });
+            DrawSphere(headPos, 0.27f, Color{ 245, 220, 195, 255 });
+            DrawCylinder(Vector3Add(headPos, Vector3{ 0.0f, 0.22f, 0.0f }), 0.34f, 0.06f, 0.42f, 10, robeColor);
+        }
+
         // Grimório / Orbe mágico flutuante girando ao lado
         float bob = std::sin(time * 3.5f + (isRemote ? 1.5f : 0.0f)) * 0.12f;
         Vector3 orbPos = Vector3Add(bodyCenter, Vector3Add(Vector3Scale(right, 0.82f), Vector3{ 0.0f, 0.32f + bob, 0.0f }));
@@ -253,14 +800,17 @@ void Renderer::DrawScene(const World& world, const Player& player, const MagicSy
     };
 
     if (drawPlayerModel) {
-        drawStylizedCharacter(player.position, player.yaw, player.activeClass, false);
+        drawStylizedCharacter(player.position, player.yaw, player.activeClass, false, localAnimState_, localAnimTime_);
     }
 
-    // Jogadores remotos (ENet multiplayer)
+    // Jogadores remotos (ENet multiplayer) com animação sincronizada
     if (remotePlayers) {
         for (const auto& [id, rp] : *remotePlayers) {
             if (rp.isHub != isHub) continue;
-            drawStylizedCharacter(rp.position, rp.yaw, rp.activeClass, true);
+            AnimState rAnim = (rp.animState < static_cast<uint8_t>(AnimState::Count))
+                ? static_cast<AnimState>(rp.animState)
+                : AnimState::Idle;
+            drawStylizedCharacter(rp.position, rp.yaw, rp.activeClass, true, rAnim, time);
         }
     }
 
@@ -330,4 +880,17 @@ void Renderer::DrawScene(const World& world, const Player& player, const MagicSy
 
     // Grade sutil no chão para referência espacial (fora do shader)
     DrawGrid(20, 2.0f);
+
+    // Nuvens low-poly flutuantes ao redor e abaixo das ilhas (ultra leves)
+    for (int ci = 0; ci < 12; ++ci) {
+        float angle = static_cast<float>(ci) * 0.5236f + time * 0.015f;
+        float radius = 48.0f + static_cast<float>((ci * 17) % 34);
+        float cy = (ci % 3 == 0) ? -9.5f : (14.0f + static_cast<float>((ci * 5) % 12));
+        float cx = std::cos(angle) * radius;
+        float cz = std::sin(angle) * radius;
+        Color cloudC{ 242, 248, 255, 200 };
+        DrawCube(Vector3{ cx, cy, cz }, 11.0f, 2.4f, 6.5f, cloudC);
+        DrawCube(Vector3{ cx + 3.8f, cy + 0.9f, cz - 1.2f }, 6.5f, 2.0f, 4.8f, cloudC);
+        DrawCube(Vector3{ cx - 4.0f, cy + 0.6f, cz + 1.0f }, 5.8f, 1.8f, 4.2f, cloudC);
+    }
 }

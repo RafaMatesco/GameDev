@@ -64,15 +64,67 @@ void Player::Update(const World& world, const std::vector<TempPlatform>& tempPla
         if (IsKeyDown(KEY_D)) moveDir = Vector3Add(moveDir, right);
         if (IsKeyDown(KEY_A)) moveDir = Vector3Subtract(moveDir, right);
 
-        float speed = (IsKeyDown(KEY_LEFT_SHIFT) ? kSprintSpeed : kWalkSpeed) * speedScale;
-        if (Vector3LengthSqr(moveDir) > 0.0f) {
-            moveDir = Vector3Normalize(moveDir);
-            velocity.x = moveDir.x * speed;
-            velocity.z = moveDir.z * speed;
+        const bool hasMoveInput = (Vector3LengthSqr(moveDir) > 0.0f);
+        const bool wantSprint = hasMoveInput && IsKeyDown(KEY_LEFT_SHIFT) && !staminaExhausted && stamina > 0.0f;
+        if (wantSprint) {
+            stamina = std::max(0.0f, stamina - kStaminaDrain * dt);
+            staminaRegenDelay = 0.75f;
+            if (stamina <= 0.0f) {
+                staminaExhausted = true;
+            }
         } else {
-            velocity.x = 0.0f;
-            velocity.z = 0.0f;
+            if (staminaRegenDelay > 0.0f) {
+                staminaRegenDelay = std::max(0.0f, staminaRegenDelay - dt);
+            } else {
+                stamina = std::min(maxStamina, stamina + kStaminaRegen * dt);
+                if (staminaExhausted && stamina >= 25.0f) {
+                    staminaExhausted = false;
+                }
+            }
         }
+
+        float targetSpeed = (wantSprint ? kSprintSpeed : kWalkSpeed) * speedScale;
+        const float airMult = grounded ? 1.0f : kAirControl;
+        Vector3 horizVel{ velocity.x, 0.0f, velocity.z };
+        float curSpeed = Vector3Length(horizVel);
+
+        if (hasMoveInput) {
+            moveDir = Vector3Normalize(moveDir);
+            Vector3 desiredVel = Vector3Scale(moveDir, targetSpeed);
+
+            // Diferencia arranque do repouso, mudança de direção (inércia) e aceleração em linha reta
+            float accel = kCruiseAccel;
+            if (curSpeed < 0.8f) {
+                accel = kStartAccel;
+            } else {
+                Vector3 curDir = Vector3Scale(horizVel, 1.0f / curSpeed);
+                float alignment = Vector3DotProduct(curDir, moveDir);
+                if (alignment < 0.35f) {
+                    // Mudança brusca ou reversão de direção: sente o peso da inércia
+                    accel = kTurnAccel;
+                }
+            }
+
+            Vector3 diff = Vector3Subtract(desiredVel, horizVel);
+            float diffLen = Vector3Length(diff);
+            float maxStep = accel * airMult * dt;
+            if (diffLen <= maxStep || diffLen < 0.0001f) {
+                horizVel = desiredVel;
+            } else {
+                horizVel = Vector3Add(horizVel, Vector3Scale(diff, maxStep / diffLen));
+            }
+        } else {
+            // Desaceleração com peso ao soltar as teclas de movimento
+            float decelStep = kDecel * airMult * dt;
+            if (curSpeed <= decelStep) {
+                horizVel = Vector3{ 0.0f, 0.0f, 0.0f };
+            } else {
+                horizVel = Vector3Scale(horizVel, (curSpeed - decelStep) / curSpeed);
+            }
+        }
+
+        velocity.x = horizVel.x;
+        velocity.z = horizVel.z;
     }
 
     if (grounded && IsKeyPressed(KEY_SPACE)) {

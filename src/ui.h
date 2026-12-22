@@ -36,5 +36,5 @@ private:
     Font font_{};
     SoundSystem* sound_ = nullptr;
     bool customFontLoaded_ = false;
-    mutable const char* lastHoveredBtn_ = nullptr;
+    mutable uint64_t lastHoveredBtnId_ = 0;
 };

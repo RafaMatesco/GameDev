@@ -61,16 +61,35 @@ void UIManager::DrawPanel(Rectangle rect, Color bg, Color border, float roundnes
     DrawRectangleRoundedLinesEx(rect, roundness, 8, 1.5f, border);
 }
 
+static uint64_t HashButtonId(Rectangle rect, const char* label) {
+    uint64_t h = 14695981039346656037ULL;
+    auto mix = [&](uint64_t v) {
+        h ^= v;
+        h *= 1099511628211ULL;
+    };
+    mix(static_cast<uint64_t>(static_cast<int>(rect.x)));
+    mix(static_cast<uint64_t>(static_cast<int>(rect.y)));
+    mix(static_cast<uint64_t>(static_cast<int>(rect.width)));
+    mix(static_cast<uint64_t>(static_cast<int>(rect.height)));
+    if (label) {
+        for (const unsigned char* p = reinterpret_cast<const unsigned char*>(label); *p; ++p) {
+            mix(*p);
+        }
+    }
+    return (h == 0) ? 1ULL : h;
+}
+
 bool UIManager::DrawButton(Rectangle rect, const char* label, float fontSize, Color bg, Color border, Color textColor) const {
     Vector2 mouse = GetMousePosition();
     bool hovered = CheckCollisionPointRec(mouse, rect);
+    const uint64_t btnId = HashButtonId(rect, label);
     if (hovered) {
-        if (lastHoveredBtn_ != label) {
-            lastHoveredBtn_ = label;
+        if (lastHoveredBtnId_ != btnId) {
+            lastHoveredBtnId_ = btnId;
             if (sound_) sound_->PlayUIHover();
         }
-    } else if (lastHoveredBtn_ == label) {
-        lastHoveredBtn_ = nullptr;
+    } else if (lastHoveredBtnId_ == btnId) {
+        lastHoveredBtnId_ = 0;
     }
 
     Color fill = hovered

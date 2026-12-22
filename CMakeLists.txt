@@ -41,6 +41,7 @@ add_executable(${PROJECT_NAME}
     src/net.cpp
     src/audio.cpp
     src/ui.cpp
+    src/crash_log.cpp
 )
 
 target_include_directories(${PROJECT_NAME} PRIVATE

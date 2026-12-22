@@ -9,4 +9,4 @@ enum class CameraModeView {
     ThirdPerson
 };
 
-Camera3D BuildPlayerCamera(const Player& player, const World& world, CameraModeView mode);
+Camera3D BuildPlayerCamera(const Player& player, const World& world, CameraModeView mode, float shoulderSide = 1.0f);

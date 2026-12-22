@@ -1,5 +1,143 @@
 #include "inventory_ui.h"
 
+#include <algorithm>
+
+static void UnequipIfMissingFromStash(SaveData& save, int itemId) {
+    if (save.equippedGrimoireId != itemId && save.equippedRuneId != itemId) return;
+    for (const auto& it : save.stashGrid.items) {
+        if (it.id == itemId) return;
+    }
+    if (save.equippedGrimoireId == itemId) save.equippedGrimoireId = -1;
+    if (save.equippedRuneId == itemId) save.equippedRuneId = -1;
+}
+
+static void DrawItemContextMenu(const UIManager& ui, SoundSystem& audio, DragState& drag,
+                                Inventory* vaultGrid, Inventory* backpack, SaveData* save,
+                                bool allowSell, float s) {
+    ItemContextMenu& ctx = drag.contextMenu;
+    if (!ctx.open) return;
+
+    Inventory* inv = nullptr;
+    Inventory* moveTarget = nullptr;
+    const char* moveLabel = nullptr;
+    if (ctx.source == DragSource::Stash && save) {
+        inv = &save->stashGrid;
+    } else if (ctx.source == DragSource::Backpack && backpack) {
+        inv = backpack;
+        if (vaultGrid) { moveTarget = vaultGrid; moveLabel = "Mover para Cofre"; }
+    } else if (ctx.source == DragSource::Vault && vaultGrid) {
+        inv = vaultGrid;
+        if (backpack) { moveTarget = backpack; moveLabel = "Mover para Mochila"; }
+    }
+
+    if (!inv || ctx.itemIndex < 0 || ctx.itemIndex >= static_cast<int>(inv->items.size())) {
+        ctx.Clear();
+        return;
+    }
+
+    const ItemInstance item = inv->items[ctx.itemIndex];
+    const ItemDef& def = GetItemDef(item.id);
+    const bool isEquipable = (def.category == ItemCategory::Grimoire || def.category == ItemCategory::Rune);
+    const bool isEquipped = save && ((def.category == ItemCategory::Grimoire && save->equippedGrimoireId == def.id) ||
+                                     (def.category == ItemCategory::Rune && save->equippedRuneId == def.id));
+
+    int btnCount = 1; // Descartar sempre disponível
+    if (isEquipable && save) ++btnCount;
+    if (moveTarget) ++btnCount;
+    if (allowSell && save) ++btnCount;
+
+    const float mw = 196.0f * s;
+    const float headerH = 44.0f * s;
+    const float btnH = 28.0f * s;
+    const float btnGap = 5.0f * s;
+    const float pad = 10.0f * s;
+    const float mh = headerH + btnCount * btnH + (btnCount - 1) * btnGap + pad;
+
+    float mx = std::clamp(ctx.pos.x, 8.0f, static_cast<float>(GetScreenWidth()) - mw - 8.0f);
+    float my = std::clamp(ctx.pos.y, 8.0f, static_cast<float>(GetScreenHeight()) - mh - 8.0f);
+    Rectangle panel{ mx, my, mw, mh };
+
+    ui.DrawPanel(panel, Color{ 18, 22, 30, 250 }, GetRarityColor(def.rarity), 0.08f);
+    ui.DrawTextSmooth(def.name, mx + pad, my + 8.0f * s, 13.0f * s, GetRarityColor(def.rarity));
+    ui.DrawTextSmooth(TextFormat("Valor: $%d%s", def.valueGold * item.quantity, isEquipped ? "  (EQUIPADO)" : ""),
+                      mx + pad, my + 24.0f * s, 10.5f * s, Color{ 210, 218, 232, 255 });
+
+    float curY = my + headerH;
+    bool actionTaken = false;
+
+    if (isEquipable && save) {
+        if (ui.DrawButton(Rectangle{ mx + pad, curY, mw - pad * 2.0f, btnH },
+                          isEquipped ? "Desequipar" : "Equipar", 12.0f * s,
+                          Color{ 44, 58, 86, 240 }, Color{ 115, 195, 255, 220 })) {
+            if (def.category == ItemCategory::Grimoire) {
+                save->equippedGrimoireId = isEquipped ? -1 : def.id;
+            } else {
+                save->equippedRuneId = isEquipped ? -1 : def.id;
+            }
+            save->Save();
+            audio.PlayUIEquip();
+            actionTaken = true;
+        }
+        curY += btnH + btnGap;
+    }
+
+    if (moveTarget && moveLabel) {
+        if (ui.DrawButton(Rectangle{ mx + pad, curY, mw - pad * 2.0f, btnH },
+                          moveLabel, 12.0f * s,
+                          Color{ 38, 56, 68, 240 }, Color{ 120, 225, 195, 220 })) {
+            if (moveTarget->AddItem(item.id, item.quantity)) {
+                inv->RemoveAt(ctx.itemIndex);
+                audio.PlayUIDrop();
+            } else {
+                audio.PlayUIError();
+            }
+            actionTaken = true;
+        }
+        curY += btnH + btnGap;
+    }
+
+    if (allowSell && save) {
+        const int totalGold = def.valueGold * item.quantity;
+        if (ui.DrawButton(Rectangle{ mx + pad, curY, mw - pad * 2.0f, btnH },
+                          TextFormat("Vender (+$%d)", totalGold), 12.0f * s,
+                          Color{ 64, 54, 28, 240 }, GOLD)) {
+            if (save->SellFromStash(ctx.itemIndex)) {
+                UnequipIfMissingFromStash(*save, def.id);
+                save->Save();
+                audio.PlayUISell();
+            } else {
+                audio.PlayUIError();
+            }
+            actionTaken = true;
+        }
+        curY += btnH + btnGap;
+    }
+
+    if (ui.DrawButton(Rectangle{ mx + pad, curY, mw - pad * 2.0f, btnH },
+                      "Descartar (Jogar fora)", 12.0f * s,
+                      Color{ 74, 30, 36, 240 }, Color{ 235, 95, 105, 230 })) {
+        inv->RemoveAt(ctx.itemIndex);
+        if (ctx.source == DragSource::Stash && save) {
+            UnequipIfMissingFromStash(*save, def.id);
+            save->Save();
+        }
+        audio.PlayUIClose();
+        actionTaken = true;
+    }
+
+    if (actionTaken) {
+        ctx.Clear();
+        return;
+    }
+
+    // Fecha ao clicar fora do modal
+    Vector2 mouse = GetMousePosition();
+    if ((IsMouseButtonPressed(MOUSE_BUTTON_LEFT) || IsMouseButtonPressed(MOUSE_BUTTON_RIGHT)) &&
+        !CheckCollisionPointRec(mouse, panel)) {
+        ctx.Clear();
+    }
+}
+
 static void DrawEmptyCell(Rectangle r, bool unlocked, float s) {
     Color bg = unlocked ? Color{ 32, 37, 46, 225 } : Color{ 22, 24, 30, 210 };
     Color border = unlocked ? Color{ 56, 64, 78, 190 } : Color{ 42, 46, 54, 150 };
@@ -89,7 +227,7 @@ static void DrawGridCellsAndItems(const UIManager& ui, SoundSystem& audio, DragS
         };
         DrawItemCard(ui, r, item, false, s);
 
-        if (!drag.IsActive() && CheckCollisionPointRec(mouse, r)) {
+        if (!drag.IsActive() && !drag.contextMenu.open && CheckCollisionPointRec(mouse, r)) {
             DrawRectangleRoundedLinesEx(r, 0.12f, 6, 2.2f, WHITE);
             if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
                 bool ctrl = IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_RIGHT_CONTROL);
@@ -109,19 +247,12 @@ static void DrawGridCellsAndItems(const UIManager& ui, SoundSystem& audio, DragS
                     drag.grabOffsetY = mouse.y - r.y;
                     audio.PlayUIDragStart();
                 }
-            } else if (allowRightClickSell && sellSave && IsMouseButtonPressed(MOUSE_BUTTON_RIGHT)) {
-                if (def.category == ItemCategory::Rune) {
-                    sellSave->equippedRuneId = (sellSave->equippedRuneId == def.id) ? -1 : def.id;
-                    sellSave->Save();
-                    audio.PlayUIEquip();
-                } else if (def.category == ItemCategory::Grimoire) {
-                    sellSave->equippedGrimoireId = (sellSave->equippedGrimoireId == def.id) ? -1 : def.id;
-                    sellSave->Save();
-                    audio.PlayUIEquip();
-                } else if (sellSave->SellFromStash(i)) {
-                    sellSave->Save();
-                    audio.PlayUISell();
-                }
+            } else if (IsMouseButtonPressed(MOUSE_BUTTON_RIGHT)) {
+                drag.contextMenu.open = true;
+                drag.contextMenu.source = sourceTag;
+                drag.contextMenu.itemIndex = i;
+                drag.contextMenu.pos = mouse;
+                audio.PlayUIClick();
                 break;
             }
         }
@@ -253,8 +384,10 @@ void DrawRunInventoryUI(const UIManager& ui, SoundSystem& audio, DragState& drag
     const float gap = 12.0f * s;
 
     const float totalW = (vaultGrid ? vaultW + gap : 0.0f) + bagW + gap + eqW;
-    float curX = sw * 0.5f - totalW * 0.5f;
+    const float startX = sw * 0.5f - totalW * 0.5f;
+    float curX = startX;
     float topY = sh * 0.5f - panelH * 0.5f;
+    const Rectangle uiBounds{ startX, topY, totalW, panelH };
 
     Inventory* srcInv = nullptr;
     if (drag.source == DragSource::Vault) srcInv = vaultGrid;
@@ -315,11 +448,21 @@ void DrawRunInventoryUI(const UIManager& ui, SoundSystem& audio, DragState& drag
     // 3) Painel EQUIPMENT + POUCH
     DrawEquipmentPanel(ui, Rectangle{ curX, topY, eqW, panelH }, save, drag, srcInv, audio, handled, s);
 
-    // Se soltou fora de qualquer painel, cancela o arrasto com som suave
+    // Se soltou fora de toda a UI, descarta o item; se soltou dentro em local inválido, cancela
     if (!handled && drag.IsActive() && IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) {
-        audio.PlayUIError();
+        Vector2 m = GetMousePosition();
+        if (!CheckCollisionPointRec(m, uiBounds) && srcInv && drag.sourceIndex >= 0 &&
+            drag.sourceIndex < static_cast<int>(srcInv->items.size())) {
+            srcInv->RemoveAt(drag.sourceIndex);
+            audio.PlayUIClose();
+        } else {
+            audio.PlayUIError();
+        }
         drag.Clear();
     }
+
+    // Modal de opções ao clicar com botão direito em um item
+    DrawItemContextMenu(ui, audio, drag, vaultGrid, &backpack, &save, false, s);
 
     // Desenha o item sendo arrastado preso ao mouse
     if (drag.IsActive()) {
@@ -327,6 +470,10 @@ void DrawRunInventoryUI(const UIManager& ui, SoundSystem& audio, DragState& drag
         Vector2 m = GetMousePosition();
         Rectangle dr{ m.x - drag.grabOffsetX, m.y - drag.grabOffsetY, def.gridW * cell - 2.0f * s, def.gridH * cell - 2.0f * s };
         DrawItemCard(ui, dr, drag.item, true, s);
+        if (!CheckCollisionPointRec(m, uiBounds)) {
+            DrawRectangleRoundedLinesEx(dr, 0.12f, 6, 2.5f, Color{ 245, 75, 85, 255 });
+            ui.DrawTextSmooth("SOLTE PARA DESCARTAR", dr.x, dr.y + dr.height + 4.0f * s, 11.0f * s, Color{ 255, 110, 115, 255 });
+        }
     }
 }
 
@@ -347,6 +494,7 @@ void DrawHubStashUI(const UIManager& ui, SoundSystem& audio, DragState& drag,
     const float totalW = stashW + gap + eqW;
     float startX = sw * 0.5f - totalW * 0.5f;
     float topY = sh * 0.5f - panelH * 0.5f;
+    const Rectangle uiBounds{ startX, topY, totalW, panelH };
 
     bool handled = false;
     Inventory* srcInv = (drag.source == DragSource::Stash) ? &save.stashGrid : nullptr;
@@ -354,7 +502,7 @@ void DrawHubStashUI(const UIManager& ui, SoundSystem& audio, DragState& drag,
     Rectangle sp{ startX, topY, stashW, panelH };
     ui.DrawPanel(sp, Color{ 22, 26, 34, 244 }, GOLD, 0.04f);
     ui.DrawTextSmooth(TextFormat("BAU PERMANENTE  —  Banco: $%d", save.bankGold), sp.x + pad, sp.y + 12.0f * s, 17.0f * s, GOLD);
-    ui.DrawTextSmooth("Arraste para organizar/equipar | Botao direito: VENDER / EQUIPAR", sp.x + pad, sp.y + 40.0f * s, 11.0f * s, LIGHTGRAY);
+    ui.DrawTextSmooth("Arraste fora da UI para descartar | Botao direito: Opcoes (Equipar/Vender/Descartar)", sp.x + pad, sp.y + 40.0f * s, 10.5f * s, LIGHTGRAY);
 
     float gx = sp.x + pad;
     float gy = sp.y + 66.0f * s;
@@ -369,14 +517,31 @@ void DrawHubStashUI(const UIManager& ui, SoundSystem& audio, DragState& drag,
     DrawEquipmentPanel(ui, Rectangle{ startX + stashW + gap, topY, eqW, panelH }, save, drag, srcInv, audio, handled, s);
 
     if (!handled && drag.IsActive() && IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) {
-        audio.PlayUIError();
+        Vector2 m = GetMousePosition();
+        if (!CheckCollisionPointRec(m, uiBounds) && srcInv && drag.sourceIndex >= 0 &&
+            drag.sourceIndex < static_cast<int>(srcInv->items.size())) {
+            int droppedId = srcInv->items[drag.sourceIndex].id;
+            srcInv->RemoveAt(drag.sourceIndex);
+            UnequipIfMissingFromStash(save, droppedId);
+            save.Save();
+            audio.PlayUIClose();
+        } else {
+            audio.PlayUIError();
+        }
         drag.Clear();
     }
+
+    // Modal de opções ao clicar com botão direito em um item do Baú
+    DrawItemContextMenu(ui, audio, drag, nullptr, nullptr, &save, true, s);
 
     if (drag.IsActive()) {
         const ItemDef& def = GetItemDef(drag.item.id);
         Vector2 m = GetMousePosition();
         Rectangle dr{ m.x - drag.grabOffsetX, m.y - drag.grabOffsetY, def.gridW * cell - 2.0f * s, def.gridH * cell - 2.0f * s };
         DrawItemCard(ui, dr, drag.item, true, s);
+        if (!CheckCollisionPointRec(m, uiBounds)) {
+            DrawRectangleRoundedLinesEx(dr, 0.12f, 6, 2.5f, Color{ 245, 75, 85, 255 });
+            ui.DrawTextSmooth("SOLTE PARA DESCARTAR", dr.x, dr.y + dr.height + 4.0f * s, 11.0f * s, Color{ 255, 110, 115, 255 });
+        }
     }
 }

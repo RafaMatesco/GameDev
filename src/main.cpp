@@ -2,6 +2,7 @@
 #include "raymath.h"
 #include "audio.h"
 #include "camera.h"
+#include "crash_log.h"
 #include "game.h"
 #include "inventory.h"
 #include "inventory_ui.h"
@@ -82,6 +83,7 @@ static bool DrawGridItemSlot(const UIManager& ui, Rectangle rect, const ItemInst
 }
 
 int main() {
+    CrashLog::Init();
     std::srand(static_cast<unsigned int>(std::time(nullptr)));
 
     SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_WINDOW_RESIZABLE | FLAG_WINDOW_MAXIMIZED);
@@ -147,6 +149,8 @@ int main() {
     HubStation hubStation = HubStation::None;
     PausePage pausePage = PausePage::None;
     CameraModeView viewMode = CameraModeView::ThirdPerson;
+    float shoulderTarget = 1.0f;   // +1 = ombro direito, -1 = ombro esquerdo
+    float shoulderCurrent = 1.0f;
     bool showDebugHud = false;
     bool mapExpanded = false;
     bool partyMenuOpen = false;
@@ -221,11 +225,6 @@ int main() {
                 net.Disconnect();
                 game.ShowMessage("Desconectado da rede.", 2.0f);
             }
-            if (IsKeyPressed(KEY_ONE)) {
-                player.activeClass = ClassType::FireMage;
-            } else if (IsKeyPressed(KEY_TWO)) {
-                player.activeClass = ClassType::GravityWarrior;
-            }
         }
 
         const bool isMenu = (game.phase == RunPhase::MainMenu);
@@ -285,7 +284,9 @@ int main() {
                 }
 
                 if (hubStation == HubStation::None) {
-                    if (IsKeyPressed(KEY_THREE)) player.activeClass = ClassType::ShadowWarlock;
+                    if (IsKeyPressed(KEY_ONE)) player.activeClass = ClassType::FireMage;
+                    else if (IsKeyPressed(KEY_TWO)) player.activeClass = ClassType::GravityWarrior;
+                    else if (IsKeyPressed(KEY_THREE)) player.activeClass = ClassType::ShadowWarlock;
                     else if (IsKeyPressed(KEY_FOUR)) player.activeClass = ClassType::WindDruid;
                     else if (IsKeyPressed(KEY_FIVE)) player.activeClass = ClassType::SpaceSorcerer;
                 }
@@ -319,6 +320,22 @@ int main() {
                             ? CameraModeView::ThirdPerson
                             : CameraModeView::FirstPerson;
                     }
+                    if (viewMode == CameraModeView::ThirdPerson && IsKeyPressed(KEY_X)) {
+                        shoulderTarget = -shoulderTarget;
+                    }
+                    if (IsKeyPressed(KEY_G)) {
+                        Vector3 aimDir = player.GetAimDirection();
+                        Vector3 eyePos = Vector3Add(player.position, Vector3{ 0.0f, Player::kEyeHeight, 0.0f });
+                        Vector3 pingPos = Vector3Add(eyePos, Vector3Scale(aimDir, 14.0f));
+                        if (aimDir.y < -0.05f) {
+                            float tGround = -eyePos.y / aimDir.y;
+                            if (tGround > 0.5f && tGround < 45.0f) {
+                                pingPos = Vector3Add(eyePos, Vector3Scale(aimDir, tGround));
+                            }
+                        }
+                        net.SendPing(pingPos, true);
+                        audio.PlayUIClick();
+                    }
                     player.Update(activeWorld, magic.tempPlatforms, dt, 1.0f, game.save.GetSpeedMultiplier());
                     Vector3 aimDir = player.GetAimDirection();
                     if (IsMouseButtonDown(MOUSE_BUTTON_LEFT)) {
@@ -334,6 +351,7 @@ int main() {
                         if (Vector3Distance(pit->position, kDummyPos) <= 1.25f) {
                             float dealt = pit->damage * game.save.GetDamageMultiplier();
                             magic.SpawnBurst(pit->position, pit->color, 8, 4.0f);
+                            game.TriggerHitFeedback(Vector3Add(pit->position, Vector3{ 0.0f, 0.35f, 0.0f }), dealt, pit->color, false);
                             game.ShowMessage(TextFormat("Boneco de Treino: -%.0f dano (%s)", dealt, MagicSystem::GetClassName(player.activeClass)), 1.8f);
                             pit = magic.projectiles.erase(pit);
                         } else {
@@ -371,6 +389,22 @@ int main() {
                         viewMode = (viewMode == CameraModeView::FirstPerson)
                             ? CameraModeView::ThirdPerson
                             : CameraModeView::FirstPerson;
+                    }
+                    if (viewMode == CameraModeView::ThirdPerson && IsKeyPressed(KEY_X)) {
+                        shoulderTarget = -shoulderTarget;
+                    }
+                    if (IsKeyPressed(KEY_G)) {
+                        Vector3 aimDir = player.GetAimDirection();
+                        Vector3 eyePos = Vector3Add(player.position, Vector3{ 0.0f, Player::kEyeHeight, 0.0f });
+                        Vector3 pingPos = Vector3Add(eyePos, Vector3Scale(aimDir, 16.0f));
+                        if (aimDir.y < -0.05f) {
+                            float tGround = -eyePos.y / aimDir.y;
+                            if (tGround > 0.5f && tGround < 55.0f) {
+                                pingPos = Vector3Add(eyePos, Vector3Scale(aimDir, tGround));
+                            }
+                        }
+                        net.SendPing(pingPos, false);
+                        audio.PlayUIClick();
                     }
                     const float gravScale = (game.activeModifier == RunModifier::LowGravity) ? 0.55f : 1.0f;
                 player.Update(activeWorld, magic.tempPlatforms, dt, gravScale, game.save.GetSpeedMultiplier());
@@ -417,7 +451,39 @@ int main() {
         netSendTimer += dt;
         if (net.IsConnected() && netSendTimer >= 0.05f) {
             netSendTimer = 0.0f;
-            net.SendLocalState(player.position, player.yaw, player.pitch, player.activeClass, isHub);
+            net.SendLocalState(player.position, player.yaw, player.pitch, player.activeClass, isHub, renderer.GetLocalAnimState());
+            if (net.GetRole() == NetRole::Host && game.phase == RunPhase::Playing) {
+                static float worldSyncTimer = 0.0f;
+                worldSyncTimer += dt;
+                if (worldSyncTimer >= 0.10f) {
+                    worldSyncTimer = 0.0f;
+                    std::vector<NetEnemySync> es;
+                    es.reserve(game.enemies.size());
+                    for (const auto& e : game.enemies) {
+                        es.push_back(NetEnemySync{ e.position.x, e.position.y, e.position.z, e.hp, e.alive ? uint8_t(1) : uint8_t(0) });
+                    }
+                    uint16_t vMask = 0;
+                    for (size_t vi = 0; vi < game.vaults.size() && vi < 16; ++vi) {
+                        if (game.vaults[vi].opened) vMask |= static_cast<uint16_t>(1u << vi);
+                    }
+                    net.SendWorldSync(es, vMask);
+                }
+            } else if (net.GetRole() == NetRole::Client && game.phase == RunPhase::Playing) {
+                std::vector<NetEnemySync> es;
+                uint16_t vMask = 0;
+                if (net.ConsumeWorldSync(es, vMask)) {
+                    for (size_t ei = 0; ei < es.size() && ei < game.enemies.size(); ++ei) {
+                        game.enemies[ei].position = Vector3Lerp(game.enemies[ei].position, Vector3{ es[ei].x, es[ei].y, es[ei].z }, 0.45f);
+                        game.enemies[ei].hp = es[ei].hp;
+                        game.enemies[ei].alive = (es[ei].alive != 0);
+                    }
+                    for (size_t vi = 0; vi < game.vaults.size() && vi < 16; ++vi) {
+                        if ((vMask & (1u << vi)) != 0) {
+                            game.vaults[vi].opened = true;
+                        }
+                    }
+                }
+            }
         }
         for (const auto& ev : net.ConsumeSpellEvents()) {
             if (ev.isHub != isHub) continue;
@@ -477,7 +543,21 @@ int main() {
         const bool isMoving = !isMenu && !uiOpen && (Vector3LengthSqr(Vector3{ player.velocity.x, 0.0f, player.velocity.z }) > 0.5f);
         audio.UpdateAmbient(isMoving, player.grounded, dt);
 
-        Camera3D camera = BuildPlayerCamera(player, activeWorld, viewMode);
+        if (game.hitSoundPending) {
+            audio.PlayHit(game.hitmarkerKill);
+            game.hitSoundPending = false;
+        }
+        shoulderCurrent += (shoulderTarget - shoulderCurrent) * std::min(1.0f, dt * 12.0f);
+        Camera3D camera = BuildPlayerCamera(player, activeWorld, viewMode, shoulderCurrent);
+        if (!isMenu && game.screenShakeTimer > 0.0f) {
+            float amt = game.screenShakeIntensity * (game.screenShakeTimer / 0.22f);
+            float sx = ((static_cast<float>(std::rand()) / static_cast<float>(RAND_MAX)) * 2.0f - 1.0f) * amt;
+            float sy = ((static_cast<float>(std::rand()) / static_cast<float>(RAND_MAX)) * 2.0f - 1.0f) * amt;
+            camera.position.x += sx;
+            camera.position.y += sy;
+            camera.target.x += sx * 0.6f;
+            camera.target.y += sy * 0.6f;
+        }
         if (isMenu) {
             float t = static_cast<float>(GetTime()) * 0.18f;
             camera.position = Vector3{ std::sin(t) * 16.0f, 8.5f, std::cos(t) * 16.0f };
@@ -492,11 +572,19 @@ int main() {
 
         BeginMode3D(camera);
         renderer.DrawScene(activeWorld, player, magic, isHub ? emptyState : game, camera,
-                           !isMenu && (viewMode == CameraModeView::ThirdPerson), &net.GetRemotePlayers(), isHub);
+                           !isMenu, &net.GetRemotePlayers(), isHub, viewMode == CameraModeView::FirstPerson);
         if (isHub) {
             DrawCylinderWires(Vector3{ -6.0f, 1.55f, -3.0f }, 1.2f, 1.2f, 0.15f, 20, GOLD);
             DrawCylinderWires(Vector3{  6.0f, 1.95f, -3.0f }, 1.3f, 1.3f, 0.15f, 20, Color{ 185, 115, 255, 255 });
             DrawCylinderWires(Vector3{  0.0f, 0.35f, -8.5f }, 2.3f, 2.3f, 1.2f, 24, Color{ 95, 235, 255, 255 });
+        }
+        // Feixes 3D de Pings Táticos ([G])
+        for (const auto& ping : net.GetActivePings()) {
+            if (ping.isHub != isHub) continue;
+            float a = std::clamp(ping.lifetime / 6.0f, 0.0f, 1.0f);
+            Color pc{ 95, 235, 255, static_cast<unsigned char>(210.0f * a) };
+            DrawCylinderWires(ping.position, 0.45f, 0.12f, 5.5f, 12, pc);
+            DrawSphere(Vector3Add(ping.position, Vector3{ 0.0f, 0.35f, 0.0f }), 0.24f, pc);
         }
         EndMode3D();
 
@@ -562,15 +650,19 @@ int main() {
         // Pílulas de atalhos de gameplay
         if (!uiOpen && (isHub || game.phase == RunPhase::Playing)) {
             float py = static_cast<float>(sh) - 42.0f * s;
-            ui.DrawKeyPill(sw * 0.5f - 295.0f * s, py, "V", "Cam");
-            ui.DrawKeyPill(sw * 0.5f - 195.0f * s, py, "M", "Mapa");
-            ui.DrawKeyPill(sw * 0.5f - 90.0f * s,  py, "1/2", "Classe");
-            if (!isHub) {
-                ui.DrawKeyPill(sw * 0.5f + 38.0f * s,  py, "I", "Mochila");
-                ui.DrawKeyPill(sw * 0.5f + 158.0f * s, py, "ESC", "Menu");
+            if (isHub) {
+                ui.DrawKeyPill(sw * 0.5f - 315.0f * s, py, "V", "Cam");
+                ui.DrawKeyPill(sw * 0.5f - 215.0f * s, py, "X", "Ombro");
+                ui.DrawKeyPill(sw * 0.5f - 105.0f * s, py, "1-5", "Classe");
+                ui.DrawKeyPill(sw * 0.5f + 20.0f * s,  py, "M", "Mapa");
+                ui.DrawKeyPill(sw * 0.5f + 120.0f * s, py, "F", "Usar");
+                ui.DrawKeyPill(sw * 0.5f + 220.0f * s, py, "ESC", "Menu");
             } else {
-                ui.DrawKeyPill(sw * 0.5f + 38.0f * s,  py, "F", "Usar");
-                ui.DrawKeyPill(sw * 0.5f + 138.0f * s, py, "ESC", "Menu");
+                ui.DrawKeyPill(sw * 0.5f - 265.0f * s, py, "V", "Cam");
+                ui.DrawKeyPill(sw * 0.5f - 165.0f * s, py, "X", "Ombro");
+                ui.DrawKeyPill(sw * 0.5f - 55.0f * s,  py, "M", "Mapa");
+                ui.DrawKeyPill(sw * 0.5f + 45.0f * s,  py, "I", "Mochila");
+                ui.DrawKeyPill(sw * 0.5f + 165.0f * s, py, "ESC", "Menu");
             }
         }
 
@@ -677,19 +769,26 @@ int main() {
                 hubStation = HubStation::None;
             }
 
-            // Botões de Classe
-            const bool isFire = (player.activeClass == ClassType::FireMage);
-            if (ui.DrawButton(Rectangle{ px + 22.0f * s, py + 82.0f * s, 270.0f * s, 38.0f * s },
-                              TextFormat("[1] Mago de Fogo%s", isFire ? " (ATIVO)" : ""), 14.0f * s,
-                              isFire ? Color{ 165, 68, 38, 240 } : Color{ 38, 44, 62, 225 },
-                              isFire ? GOLD : Color{ 120, 140, 170, 180 })) {
-                player.activeClass = ClassType::FireMage;
-            }
-            if (ui.DrawButton(Rectangle{ px + 308.0f * s, py + 82.0f * s, 270.0f * s, 38.0f * s },
-                              TextFormat("[2] Guerreiro Gravidade%s", !isFire ? " (ATIVO)" : ""), 14.0f * s,
-                              !isFire ? Color{ 102, 58, 170, 240 } : Color{ 38, 44, 62, 225 },
-                              !isFire ? GOLD : Color{ 120, 140, 170, 180 })) {
-                player.activeClass = ClassType::GravityWarrior;
+            // Botões de Classe (5 classes disponíveis somente na base)
+            struct ClassBtnDef { ClassType cls; const char* label; Color activeBg; };
+            const ClassBtnDef classBtns[5] = {
+                { ClassType::FireMage,       "[1] Fogo",      { 165,  68,  38, 240 } },
+                { ClassType::GravityWarrior, "[2] Gravidade", { 102,  58, 170, 240 } },
+                { ClassType::ShadowWarlock,  "[3] Sombras",   {  68,  48, 118, 240 } },
+                { ClassType::WindDruid,      "[4] Vento",     {  46, 132,  88, 240 } },
+                { ClassType::SpaceSorcerer,  "[5] Espaco",    {  42, 108, 182, 240 } },
+            };
+            const float gap = 8.0f * s;
+            const float btnW = (pw - 44.0f * s - gap * 4.0f) / 5.0f;
+            for (int ci = 0; ci < 5; ++ci) {
+                const bool active = (player.activeClass == classBtns[ci].cls);
+                const float bx = px + 22.0f * s + ci * (btnW + gap);
+                if (ui.DrawButton(Rectangle{ bx, py + 82.0f * s, btnW, 38.0f * s },
+                                  classBtns[ci].label, 12.0f * s,
+                                  active ? classBtns[ci].activeBg : Color{ 38, 44, 62, 225 },
+                                  active ? GOLD : Color{ 120, 140, 170, 180 })) {
+                    player.activeClass = classBtns[ci].cls;
+                }
             }
 
             int hpCost = game.save.GetUpgradeCost(game.save.hpLevel);
@@ -777,6 +876,43 @@ int main() {
         }
 
         // HUD de extração em partida
+        // Números de dano flutuantes em 3D + Hitmarker na mira
+        if (!isMenu) {
+            for (const auto& dn : game.damageNumbers) {
+                Vector3 toNum = Vector3Subtract(dn.position, camera.position);
+                Vector3 camFwd = Vector3Normalize(Vector3Subtract(camera.target, camera.position));
+                if (Vector3DotProduct(toNum, camFwd) > 0.1f) {
+                    Vector2 sp = GetWorldToScreen(dn.position, camera);
+                    float alpha = std::clamp(dn.lifetime / dn.maxLifetime, 0.0f, 1.0f);
+                    Color dc = dn.color;
+                    dc.a = static_cast<unsigned char>(255.0f * alpha);
+                    const char* txt = TextFormat("-%.0f", dn.amount);
+                    float fs = 18.0f * s;
+                    float tw = ui.MeasureTextSmooth(txt, fs);
+                    ui.DrawTextSmooth(txt, sp.x - tw * 0.5f + 1.5f, sp.y + 1.5f, fs, Color{ 12, 14, 18, static_cast<unsigned char>(200.0f * alpha) });
+                    ui.DrawTextSmooth(txt, sp.x - tw * 0.5f, sp.y, fs, dc);
+                }
+            }
+            if (!uiOpen && game.hitmarkerTimer > 0.0f) {
+                float cx = sw * 0.5f;
+                float cy = sh * 0.5f;
+                float r1 = 5.0f * s;
+                float r2 = 12.0f * s;
+                Color hc = game.hitmarkerKill ? Color{ 255, 72, 72, 245 } : Color{ 255, 255, 255, 235 };
+                float th = (game.hitmarkerKill ? 2.6f : 1.9f) * s;
+                DrawLineEx(Vector2{ cx - r2, cy - r2 }, Vector2{ cx - r1, cy - r1 }, th, hc);
+                DrawLineEx(Vector2{ cx + r1, cy - r1 }, Vector2{ cx + r2, cy - r2 }, th, hc);
+                DrawLineEx(Vector2{ cx - r2, cy + r2 }, Vector2{ cx - r1, cy + r1 }, th, hc);
+                DrawLineEx(Vector2{ cx + r1, cy + r1 }, Vector2{ cx + r2, cy + r2 }, th, hc);
+            }
+        }
+
+        // HUD inferior esquerdo: HP, Mana, Estamina e Consumíveis rápidos
+        if (!isMenu && (isHub || game.phase == RunPhase::Playing)) {
+            Color stamCol = player.staminaExhausted ? Color{ 195, 110, 55, 255 } : Color{ 235, 192, 68, 255 };
+            ui.DrawSmoothBar(16.0f * s, sh - 22.0f * s, 236.0f * s, 14.0f * s, player.stamina, player.maxStamina, stamCol, "ESTAMINA");
+        }
+
         if (game.phase == RunPhase::Playing) {
             const int mins = static_cast<int>(game.collapseTimer) / 60;
             const int secs = static_cast<int>(game.collapseTimer) % 60;
@@ -1116,5 +1252,6 @@ int main() {
     audio.Shutdown();
     renderer.Shutdown();
     CloseWindow();
+    CrashLog::Shutdown();
     return 0;
 }

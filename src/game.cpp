@@ -122,6 +122,29 @@ void ExtractionState::ShowMessage(const char* msg, float duration) {
     statusTimer = duration;
 }
 
+void ExtractionState::TriggerHitFeedback(const Vector3& pos, float damage, Color color, bool killed) {
+    DamageNumber dn{};
+    dn.position = pos;
+    dn.amount = damage;
+    dn.color = killed ? Color{ 255, 110, 95, 255 } : color;
+    dn.lifetime = 0.85f;
+    dn.maxLifetime = 0.85f;
+    damageNumbers.push_back(dn);
+    hitmarkerTimer = killed ? 0.24f : 0.14f;
+    hitmarkerKill = killed;
+    hitSoundPending = true;
+    if (killed) {
+        AddScreenShake(0.14f, 0.16f);
+    }
+}
+
+void ExtractionState::AddScreenShake(float intensity, float duration) {
+    if (intensity > screenShakeIntensity || screenShakeTimer <= 0.0f) {
+        screenShakeIntensity = intensity;
+    }
+    screenShakeTimer = std::max(screenShakeTimer, duration);
+}
+
 void ExtractionState::SpawnEnemy(EnemyKind kind, const Vector3& a, const Vector3& b) {
     Enemy e{};
     e.kind = kind;
@@ -138,7 +161,7 @@ void ExtractionState::SpawnEnemy(EnemyKind kind, const Vector3& a, const Vector3
             e.hp = e.maxHp = 65.0f;
             e.radius = 0.55f;
             e.height = 1.85f;
-            e.baseSpeed = 3.2f;
+            e.baseSpeed = 2.3f;
             e.preferredDist = 6.5f;
             e.rewardGold = 45;
             break;
@@ -146,7 +169,7 @@ void ExtractionState::SpawnEnemy(EnemyKind kind, const Vector3& a, const Vector3
             e.hp = e.maxHp = 40.0f;
             e.radius = 0.42f;
             e.height = 1.45f;
-            e.baseSpeed = 5.4f;
+            e.baseSpeed = 3.8f;
             e.preferredDist = 8.0f;
             e.rewardGold = 60;
             break;
@@ -154,7 +177,7 @@ void ExtractionState::SpawnEnemy(EnemyKind kind, const Vector3& a, const Vector3
             e.hp = e.maxHp = 135.0f;
             e.radius = 0.85f;
             e.height = 2.65f;
-            e.baseSpeed = 2.15f;
+            e.baseSpeed = 1.55f;
             e.preferredDist = 5.5f;
             e.rewardGold = 110;
             break;
@@ -265,6 +288,21 @@ void ExtractionState::Update(Player& player, const World& world, MagicSystem& ma
     if (statusTimer > 0.0f) {
         statusTimer = std::max(0.0f, statusTimer - dt);
     }
+    if (hitmarkerTimer > 0.0f) {
+        hitmarkerTimer = std::max(0.0f, hitmarkerTimer - dt);
+    }
+    if (screenShakeTimer > 0.0f) {
+        screenShakeTimer = std::max(0.0f, screenShakeTimer - dt);
+    }
+    for (auto it = damageNumbers.begin(); it != damageNumbers.end();) {
+        it->position.y += 1.35f * dt;
+        it->lifetime -= dt;
+        if (it->lifetime <= 0.0f) {
+            it = damageNumbers.erase(it);
+        } else {
+            ++it;
+        }
+    }
 
     for (auto it = killFeed.begin(); it != killFeed.end();) {
         it->lifetime -= dt;
@@ -344,17 +382,21 @@ void ExtractionState::Update(Player& player, const World& world, MagicSystem& ma
             Vector3 enemyCenter = Vector3Add(e.position, Vector3{ 0.0f, e.height * 0.5f, 0.0f });
             float dist = Vector3Distance(pit->position, enemyCenter);
             if (dist <= e.radius + pit->radius + 0.25f) {
-                e.hp -= pit->damage * dmgMult;
+                float dealt = pit->damage * dmgMult;
+                e.hp -= dealt;
                 e.hitFlashTimer = 0.12f;
                 magic.SpawnBurst(pit->position, pit->color, 7, 4.0f);
+                bool killed = false;
                 if (e.hp <= 0.0f) {
                     e.alive = false;
+                    killed = true;
                     enemiesDefeated++;
                     save.totalKills++;
                     bagGold += e.rewardGold;
                     magic.SpawnBurst(enemyCenter, Color{ 255, 195, 80, 255 }, 16, 5.5f);
                     AddKillFeed(TextFormat("Voce derrotou %s (+%dg)", GetEnemyKindName(e.kind), e.rewardGold), Color{ 255, 225, 130, 255 });
                 }
+                TriggerHitFeedback(Vector3Add(e.position, Vector3{ 0.0f, e.height + 0.25f, 0.0f }), dealt, pit->color, killed);
                 hitEnemy = true;
                 break;
             }
@@ -428,7 +470,7 @@ void ExtractionState::Update(Player& player, const World& world, MagicSystem& ma
         if (e.grounded && distToPlayer <= detectRange && verticalDiff < 5.0f) {
             Vector3 dir = (distToPlayer > 0.01f) ? Vector3Scale(toPlayer, 1.0f / distToPlayer) : Vector3{ 0.0f, 0.0f, 1.0f };
             Vector3 side{ -dir.z * e.strafeSign, 0.0f, dir.x * e.strafeSign };
-            float speed = e.baseSpeed + alarmLevel * 0.4f;
+            float speed = e.baseSpeed + alarmLevel * 0.25f;
 
             Vector3 moveVec{ 0.0f, 0.0f, 0.0f };
             if (distToPlayer > e.preferredDist + 1.0f) {

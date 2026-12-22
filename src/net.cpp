@@ -17,7 +17,9 @@ enum PacketType : uint8_t {
     PKT_ASSIGN_ID   = 1,
     PKT_PLAYER_STAT = 2,
     PKT_SPELL_CAST  = 3,
-    PKT_PVP_HIT     = 4
+    PKT_PVP_HIT     = 4,
+    PKT_PING        = 5,
+    PKT_WORLD_SYNC  = 6
 };
 
 #pragma pack(push, 1)
@@ -32,6 +34,7 @@ struct PacketPlayerState {
     float x = 0.0f, y = 0.0f, z = 0.0f;
     float yaw = 0.0f, pitch = 0.0f;
     uint8_t classType = 0;
+    uint8_t animState = 0;
     uint8_t isHub = 1;
     uint32_t partyId = 0;
     char clanTag[8]{};
@@ -53,6 +56,21 @@ struct PacketPvPHit {
     uint32_t attackerId = 0;
     uint32_t targetId = 0;
     float damage = 0.0f;
+};
+
+struct PacketPing {
+    uint8_t type = PKT_PING;
+    uint32_t senderId = 0;
+    float x = 0.0f, y = 0.0f, z = 0.0f;
+    uint8_t isHub = 1;
+    char senderName[20]{};
+};
+
+struct PacketWorldSync {
+    uint8_t type = PKT_WORLD_SYNC;
+    uint8_t enemyCount = 0;
+    uint16_t vaultOpenedMask = 0;
+    NetEnemySync enemies[16]{};
 };
 #pragma pack(pop)
 
@@ -204,7 +222,7 @@ std::vector<RemoteHitEvent> NetManager::ConsumeHitEvents() {
     return out;
 }
 
-void NetManager::SendLocalState(const Vector3& pos, float yaw, float pitch, ClassType activeClass, bool isHub) {
+void NetManager::SendLocalState(const Vector3& pos, float yaw, float pitch, ClassType activeClass, bool isHub, uint8_t animState) {
     if (!host_ || role_ == NetRole::Offline) return;
 
     PacketPlayerState pkt{};
@@ -212,6 +230,7 @@ void NetManager::SendLocalState(const Vector3& pos, float yaw, float pitch, Clas
     pkt.x = pos.x; pkt.y = pos.y; pkt.z = pos.z;
     pkt.yaw = yaw; pkt.pitch = pitch;
     pkt.classType = static_cast<uint8_t>(activeClass);
+    pkt.animState = animState;
     pkt.isHub = isHub ? 1 : 0;
     pkt.partyId = localPartyId_;
     std::snprintf(pkt.clanTag, sizeof(pkt.clanTag), "%s", localClanTag_);
@@ -265,8 +284,68 @@ void NetManager::SendSpellCast(uint8_t spellKind, const Vector3& origin, const V
     }
 }
 
+void NetManager::SendPing(const Vector3& pos, bool isHub) {
+    TacticalPing tp{};
+    tp.senderId = localId_;
+    tp.position = pos;
+    tp.isHub = isHub;
+    std::snprintf(tp.senderName, sizeof(tp.senderName), "%s", localName_);
+    tp.lifetime = 6.0f;
+    activePings_.push_back(tp);
+    if (activePings_.size() > 8) {
+        activePings_.erase(activePings_.begin());
+    }
+
+    if (!host_ || role_ == NetRole::Offline) return;
+
+    PacketPing pkt{};
+    pkt.senderId = localId_;
+    pkt.x = pos.x; pkt.y = pos.y; pkt.z = pos.z;
+    pkt.isHub = isHub ? 1 : 0;
+    std::snprintf(pkt.senderName, sizeof(pkt.senderName), "%s", localName_);
+
+    ENetPacket* ep = enet_packet_create(&pkt, sizeof(pkt), ENET_PACKET_FLAG_RELIABLE);
+    ENetHost* h = static_cast<ENetHost*>(host_);
+    if (role_ == NetRole::Host) {
+        enet_host_broadcast(h, 0, ep);
+    } else if (peer_) {
+        enet_peer_send(static_cast<ENetPeer*>(peer_), 0, ep);
+    }
+}
+
+void NetManager::SendWorldSync(const std::vector<NetEnemySync>& enemies, uint16_t vaultOpenedMask) {
+    if (!host_ || role_ != NetRole::Host) return;
+
+    PacketWorldSync pkt{};
+    pkt.vaultOpenedMask = vaultOpenedMask;
+    pkt.enemyCount = static_cast<uint8_t>(enemies.size() > 16 ? 16 : enemies.size());
+    for (uint8_t i = 0; i < pkt.enemyCount; ++i) {
+        pkt.enemies[i] = enemies[i];
+    }
+
+    ENetPacket* ep = enet_packet_create(&pkt, sizeof(pkt), 0);
+    enet_host_broadcast(static_cast<ENetHost*>(host_), 1, ep);
+}
+
+bool NetManager::ConsumeWorldSync(std::vector<NetEnemySync>& outEnemies, uint16_t& outVaultMask) {
+    if (!hasWorldSync_) return false;
+    outEnemies = pendingEnemySync_;
+    outVaultMask = pendingVaultMask_;
+    hasWorldSync_ = false;
+    return true;
+}
+
 void NetManager::Update(float dt) {
     sendTimer_ += dt;
+
+    for (auto it = activePings_.begin(); it != activePings_.end();) {
+        it->lifetime -= dt;
+        if (it->lifetime <= 0.0f) {
+            it = activePings_.erase(it);
+        } else {
+            ++it;
+        }
+    }
 
     // Interpola suavemente jogadores remotos
     for (auto& [id, rp] : remotePlayers_) {
@@ -323,6 +402,7 @@ void NetManager::Update(float dt) {
                             rp.yaw = pkt.yaw;
                             rp.pitch = pkt.pitch;
                             rp.activeClass = static_cast<ClassType>(pkt.classType);
+                            rp.animState = pkt.animState;
                             rp.isHub = (pkt.isHub != 0);
                             rp.partyId = pkt.partyId;
                             std::snprintf(rp.clanTag, sizeof(rp.clanTag), "%s", pkt.clanTag);
@@ -362,6 +442,31 @@ void NetManager::Update(float dt) {
                         if (role_ == NetRole::Host) {
                             ENetPacket* relay = enet_packet_create(event.packet->data, event.packet->dataLength, ENET_PACKET_FLAG_RELIABLE);
                             enet_host_broadcast(h, 0, relay);
+                        }
+                    } else if (type == PKT_PING && event.packet->dataLength == sizeof(PacketPing)) {
+                        PacketPing pkt{};
+                        std::memcpy(&pkt, event.packet->data, sizeof(pkt));
+                        if (pkt.senderId != localId_) {
+                            TacticalPing tp{};
+                            tp.senderId = pkt.senderId;
+                            tp.position = Vector3{ pkt.x, pkt.y, pkt.z };
+                            tp.isHub = (pkt.isHub != 0);
+                            std::snprintf(tp.senderName, sizeof(tp.senderName), "%s", pkt.senderName);
+                            tp.lifetime = 6.0f;
+                            activePings_.push_back(tp);
+                            if (activePings_.size() > 8) activePings_.erase(activePings_.begin());
+                        }
+                        if (role_ == NetRole::Host) {
+                            ENetPacket* relay = enet_packet_create(&pkt, sizeof(pkt), ENET_PACKET_FLAG_RELIABLE);
+                            enet_host_broadcast(h, 0, relay);
+                        }
+                    } else if (type == PKT_WORLD_SYNC && event.packet->dataLength == sizeof(PacketWorldSync)) {
+                        if (role_ == NetRole::Client) {
+                            PacketWorldSync pkt{};
+                            std::memcpy(&pkt, event.packet->data, sizeof(pkt));
+                            pendingVaultMask_ = pkt.vaultOpenedMask;
+                            pendingEnemySync_.assign(pkt.enemies, pkt.enemies + (pkt.enemyCount > 16 ? 16 : pkt.enemyCount));
+                            hasWorldSync_ = true;
                         }
                     }
                 }

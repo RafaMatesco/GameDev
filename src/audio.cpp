@@ -2,7 +2,35 @@
 
 #include <cmath>
 #include <cstdlib>
+#include <string>
 #include <vector>
+
+static std::string ResolveSfxPath(const char* relPath) {
+    if (FileExists(relPath)) return relPath;
+    const std::string p2 = std::string("../../") + relPath;
+    if (FileExists(p2.c_str())) return p2;
+    const char* appDir = GetApplicationDirectory();
+    if (appDir && appDir[0] != '\0') {
+        const std::string inApp = std::string(appDir) + relPath;
+        if (FileExists(inApp.c_str())) return inApp;
+        const std::string appP2 = std::string(appDir) + "../../" + relPath;
+        if (FileExists(appP2.c_str())) return appP2;
+    }
+    return {};
+}
+
+static Sound LoadSfxOrFallback(const char* relPath, float vol, Sound fallback) {
+    const std::string resolved = ResolveSfxPath(relPath);
+    if (!resolved.empty()) {
+        Sound s = LoadSound(resolved.c_str());
+        if (s.frameCount > 0) {
+            SetSoundVolume(s, vol);
+            UnloadSound(fallback);
+            return s;
+        }
+    }
+    return fallback;
+}
 
 static Sound MakeToneSound(float startFreq, float endFreq, float durationSec, float volume, float noiseMix = 0.0f) {
     const int sampleRate = 22050;
@@ -40,21 +68,22 @@ void SoundSystem::Init() {
         return;
     }
 
-    castFire_    = MakeToneSound(520.0f, 220.0f, 0.14f, 0.22f, 0.12f);
-    castGravity_ = MakeToneSound(240.0f, 110.0f, 0.22f, 0.28f, 0.05f);
-    pickup_      = MakeToneSound(580.0f, 880.0f, 0.10f, 0.20f);
-    vaultOpen_   = MakeToneSound(360.0f, 720.0f, 0.26f, 0.24f);
-    extract_     = MakeToneSound(440.0f, 880.0f, 0.45f, 0.26f);
+    castFire_    = LoadSfxOrFallback("assets/sfx/cast_fire.ogg",  0.32f, MakeToneSound(520.0f, 220.0f, 0.14f, 0.22f, 0.12f));
+    castGravity_ = LoadSfxOrFallback("assets/sfx/cast_grav.ogg",  0.36f, MakeToneSound(240.0f, 110.0f, 0.22f, 0.28f, 0.05f));
+    hit_         = LoadSfxOrFallback("assets/sfx/hit.ogg",        0.45f, MakeToneSound(680.0f, 420.0f, 0.055f, 0.20f, 0.20f));
+    pickup_      = LoadSfxOrFallback("assets/sfx/ui_equip.ogg",   0.38f, MakeToneSound(580.0f, 880.0f, 0.10f, 0.20f));
+    vaultOpen_   = LoadSfxOrFallback("assets/sfx/vault_open.ogg", 0.50f, MakeToneSound(360.0f, 720.0f, 0.26f, 0.24f));
+    extract_     = LoadSfxOrFallback("assets/sfx/extract.ogg",    0.45f, MakeToneSound(440.0f, 880.0f, 0.45f, 0.26f));
 
-    uiHover_     = MakeToneSound(920.0f, 1080.0f, 0.025f, 0.07f);
-    uiClick_     = MakeToneSound(660.0f, 520.0f,  0.045f, 0.16f);
-    uiDragStart_ = MakeToneSound(420.0f, 640.0f,  0.065f, 0.18f, 0.06f);
-    uiDrop_      = MakeToneSound(540.0f, 340.0f,  0.070f, 0.20f, 0.08f);
-    uiEquip_     = MakeToneSound(480.0f, 960.0f,  0.140f, 0.22f);
-    uiSell_      = MakeToneSound(740.0f, 1180.0f, 0.130f, 0.21f);
-    uiError_     = MakeToneSound(190.0f, 130.0f,  0.150f, 0.22f, 0.10f);
-    uiOpen_      = MakeToneSound(340.0f, 580.0f,  0.095f, 0.17f);
-    uiClose_     = MakeToneSound(520.0f, 300.0f,  0.085f, 0.16f);
+    uiHover_     = LoadSfxOrFallback("assets/sfx/ui_hover.ogg",   0.22f, MakeToneSound(920.0f, 1080.0f, 0.025f, 0.07f));
+    uiClick_     = LoadSfxOrFallback("assets/sfx/ui_click.ogg",   0.38f, MakeToneSound(660.0f, 520.0f,  0.045f, 0.16f));
+    uiDragStart_ = LoadSfxOrFallback("assets/sfx/ui_drag.ogg",    0.35f, MakeToneSound(420.0f, 640.0f,  0.065f, 0.18f, 0.06f));
+    uiDrop_      = LoadSfxOrFallback("assets/sfx/ui_drop.ogg",    0.38f, MakeToneSound(540.0f, 340.0f,  0.070f, 0.20f, 0.08f));
+    uiEquip_     = LoadSfxOrFallback("assets/sfx/ui_equip.ogg",   0.42f, MakeToneSound(480.0f, 960.0f,  0.140f, 0.22f));
+    uiSell_      = LoadSfxOrFallback("assets/sfx/ui_sell.ogg",    0.50f, MakeToneSound(740.0f, 1180.0f, 0.130f, 0.21f));
+    uiError_     = LoadSfxOrFallback("assets/sfx/ui_error.ogg",   0.40f, MakeToneSound(190.0f, 130.0f,  0.150f, 0.22f, 0.10f));
+    uiOpen_      = LoadSfxOrFallback("assets/sfx/ui_open.ogg",    0.45f, MakeToneSound(340.0f, 580.0f,  0.095f, 0.17f));
+    uiClose_     = LoadSfxOrFallback("assets/sfx/ui_close.ogg",   0.42f, MakeToneSound(520.0f, 300.0f,  0.085f, 0.16f));
     footstep_    = MakeToneSound(140.0f,  85.0f,  0.055f, 0.09f, 0.45f);
     ambientPad_  = MakeToneSound(174.0f, 174.0f,  2.200f, 0.035f, 0.15f);
     ready_ = true;
@@ -64,6 +93,7 @@ void SoundSystem::Shutdown() {
     if (!ready_) return;
     UnloadSound(castFire_);
     UnloadSound(castGravity_);
+    UnloadSound(hit_);
     UnloadSound(pickup_);
     UnloadSound(vaultOpen_);
     UnloadSound(extract_);
@@ -85,6 +115,12 @@ void SoundSystem::Shutdown() {
 void SoundSystem::PlayCast(ClassType type) {
     if (!ready_) return;
     PlaySound(type == ClassType::FireMage ? castFire_ : castGravity_);
+}
+
+void SoundSystem::PlayHit(bool isKill) {
+    if (!ready_) return;
+    SetSoundPitch(hit_, isKill ? 1.25f : 1.0f);
+    PlaySound(hit_);
 }
 
 void SoundSystem::PlayPickup() {
@@ -152,22 +188,12 @@ void SoundSystem::PlayUIClose() {
 }
 
 void SoundSystem::PlayFootstep() {
-    if (!ready_) return;
-    PlaySound(footstep_);
+    // Desativado temporariamente até substituição por SFX reais
 }
 
 void SoundSystem::UpdateAmbient(bool moving, bool grounded, float dt) {
-    if (!ready_) return;
-    if (!IsSoundPlaying(ambientPad_)) {
-        PlaySound(ambientPad_);
-    }
-    if (moving && grounded) {
-        stepTimer_ += dt;
-        if (stepTimer_ >= 0.36f) {
-            stepTimer_ = 0.0f;
-            PlaySound(footstep_);
-        }
-    } else {
-        stepTimer_ = 0.25f;
-    }
+    // Som ambiente contínuo (ambientPad_) e passos procedurais desativados
+    (void)moving;
+    (void)grounded;
+    (void)dt;
 }
