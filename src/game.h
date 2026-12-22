@@ -25,7 +25,8 @@ enum class ContractId {
 enum class EnemyKind {
     Sentry, // equilibrado
     Scout,  // rápido, menor, dá strafe e atira rápido
-    Brute   // grande, lento, resistente, rajada de 3 orbes pesados
+    Brute,  // grande, lento, resistente, rajada de 3 orbes pesados
+    Boss    // Mini-Boss Guardião do Santuário Norte (2 fases + barra no topo)
 };
 
 struct KillFeedEntry {
@@ -112,6 +113,12 @@ struct ExtractionState {
     bool hitSoundPending = false;
     float screenShakeTimer = 0.0f;
     float screenShakeIntensity = 0.0f;
+    float damageIndicatorTimer = 0.0f;
+    float damageIndicatorAngle = 0.0f;
+    float dynamicEventTimer = 75.0f;
+    float eclipseTimer = 0.0f;
+    float runElapsedTime = 0.0f;
+    float totalDamageDealt = 0.0f;
 
     SaveData save{};
     Inventory backpack{};

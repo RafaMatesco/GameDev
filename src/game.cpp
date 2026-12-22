@@ -44,6 +44,7 @@ static bool HasGroundAt(const World& world, float x, float z, float footY) {
 static const char* GetEnemyKindName(EnemyKind kind) {
     if (kind == EnemyKind::Scout) return "Batedor";
     if (kind == EnemyKind::Brute) return "Colosso";
+    if (kind == EnemyKind::Boss)  return "Guardiao da Reliquia";
     return "Sentinela";
 }
 
@@ -181,6 +182,14 @@ void ExtractionState::SpawnEnemy(EnemyKind kind, const Vector3& a, const Vector3
             e.preferredDist = 5.5f;
             e.rewardGold = 110;
             break;
+        case EnemyKind::Boss:
+            e.hp = e.maxHp = 420.0f;
+            e.radius = 1.15f;
+            e.height = 3.4f;
+            e.baseSpeed = 1.85f;
+            e.preferredDist = 7.0f;
+            e.rewardGold = 500;
+            break;
     }
 
     enemies.push_back(e);
@@ -197,6 +206,11 @@ void ExtractionState::ResetRun(bool goToPlaying, ContractId contract) {
     bagGold = 0;
     enemiesDefeated = 0;
     alarmLevel = 0;
+    runElapsedTime = 0.0f;
+    totalDamageDealt = 0.0f;
+    dynamicEventTimer = 75.0f;
+    eclipseTimer = 0.0f;
+    damageIndicatorTimer = 0.0f;
     collapseTimer = (contract == ContractId::ArcaneAbyss) ? 1500.0f : (contract == ContractId::SolarTower ? 1200.0f : 900.0f);
     maxCollapseTimer = collapseTimer;
     extractProgress = 0.0f;
@@ -285,8 +299,8 @@ void ExtractionState::ResetRun(bool goToPlaying, ContractId contract) {
     vaults.push_back(makeVault({ -105.0f, 3.5f, -108.0f }, 360, 1.9f, true,  true)); // Ilha Tesouro NW
     vaults.push_back(makeVault({  105.0f, 3.5f, -108.0f }, 360, 1.9f, true,  true)); // Ilha Tesouro NE
 
-    // Guardiões do Arquipélago (com Distance Culling na IA)
-    SpawnEnemy(EnemyKind::Brute,  {    0.0f, 1.5f, -104.0f }, {   10.0f, 1.5f, -104.0f });
+    // Guardiões do Arquipélago (com Distance Culling na IA) + Mini-Boss no Santuário Norte
+    SpawnEnemy(EnemyKind::Boss,   {    0.0f, 1.5f, -108.0f }, {   10.0f, 1.5f, -108.0f });
     SpawnEnemy(EnemyKind::Sentry, {  -10.0f, 1.5f,  -98.0f }, {  -10.0f, 1.5f, -114.0f });
     SpawnEnemy(EnemyKind::Sentry, {   10.0f, 1.5f, -114.0f }, {   10.0f, 1.5f,  -98.0f });
     SpawnEnemy(EnemyKind::Scout,  { -104.0f, 0.5f,  -30.0f }, { -104.0f, 0.5f,  -14.0f });
@@ -326,6 +340,23 @@ void ExtractionState::Update(Player& player, const World& world, MagicSystem& ma
     }
     if (screenShakeTimer > 0.0f) {
         screenShakeTimer = std::max(0.0f, screenShakeTimer - dt);
+    }
+    if (damageIndicatorTimer > 0.0f) {
+        damageIndicatorTimer = std::max(0.0f, damageIndicatorTimer - dt);
+    }
+    if (phase == RunPhase::Playing) {
+        runElapsedTime += dt;
+        if (eclipseTimer > 0.0f) {
+            eclipseTimer = std::max(0.0f, eclipseTimer - dt);
+        } else {
+            dynamicEventTimer -= dt;
+            if (dynamicEventTimer <= 0.0f) {
+                dynamicEventTimer = 95.0f;
+                eclipseTimer = 22.0f;
+                ShowMessage("EVENTO DINAMICO: ECLIPSE SOMBRIO! Visao reduzida por 22s!", 4.5f);
+                AddKillFeed("Evento: Eclipse Sombrio iniciou!", Color{ 190, 120, 255, 255 });
+            }
+        }
     }
     for (auto it = damageNumbers.begin(); it != damageNumbers.end();) {
         it->position.y += 1.35f * dt;
@@ -417,6 +448,7 @@ void ExtractionState::Update(Player& player, const World& world, MagicSystem& ma
             if (dist <= e.radius + pit->radius + 0.25f) {
                 float dealt = pit->damage * dmgMult;
                 e.hp -= dealt;
+                totalDamageDealt += dealt;
                 e.hitFlashTimer = 0.12f;
                 if (pit->knockback > 0.0f) {
                     Vector3 pushDir = Vector3Normalize(Vector3{ pit->velocity.x, 0.0f, pit->velocity.z });
@@ -540,14 +572,17 @@ void ExtractionState::Update(Player& player, const World& world, MagicSystem& ma
                 if (e.kind == EnemyKind::Scout) {
                     e.attackCooldown = std::max(0.7f, 1.25f - alarmLevel * 0.12f);
                     enemyProjectiles.push_back({ spawnPos, Vector3Scale(shotDir, 19.5f), 0.18f, 9.0f, 2.8f, { 255, 165, 55, 255 } });
-                } else if (e.kind == EnemyKind::Brute) {
-                    e.attackCooldown = std::max(1.8f, 2.6f - alarmLevel * 0.2f);
-                    const float angles[3] = { -0.18f, 0.0f, 0.18f };
-                    for (float a : angles) {
+                } else if (e.kind == EnemyKind::Brute || e.kind == EnemyKind::Boss) {
+                    const bool bossPhase2 = (e.kind == EnemyKind::Boss && e.hp < e.maxHp * 0.5f);
+                    e.attackCooldown = bossPhase2 ? 1.35f : std::max(1.8f, 2.6f - alarmLevel * 0.2f);
+                    const int shots = (e.kind == EnemyKind::Boss) ? (bossPhase2 ? 5 : 3) : 3;
+                    for (int si = 0; si < shots; ++si) {
+                        float a = (static_cast<float>(si) - (shots - 1) * 0.5f) * 0.16f;
                         float cs = std::cos(a);
                         float sn = std::sin(a);
                         Vector3 spread{ shotDir.x * cs - shotDir.z * sn, shotDir.y, shotDir.x * sn + shotDir.z * cs };
-                        enemyProjectiles.push_back({ spawnPos, Vector3Scale(spread, 13.5f), 0.30f, 16.0f, 3.2f, { 215, 40, 120, 255 } });
+                        Color orbCol = (e.kind == EnemyKind::Boss) ? Color{ 255, 200, 65, 255 } : Color{ 215, 40, 120, 255 };
+                        enemyProjectiles.push_back({ spawnPos, Vector3Scale(spread, 14.5f), 0.30f, e.kind == EnemyKind::Boss ? 18.0f : 16.0f, 3.2f, orbCol });
                     }
                 } else {
                     e.attackCooldown = std::max(1.1f, 1.9f - alarmLevel * 0.2f);
@@ -605,6 +640,10 @@ void ExtractionState::Update(Player& player, const World& world, MagicSystem& ma
             } else {
                 float dmgTaken = (player.activeClass == ClassType::GravityWarrior) ? (it->damage * 0.85f) : it->damage;
                 player.hp = std::max(0.0f, player.hp - dmgTaken);
+                Vector3 fromDir = Vector3Subtract(it->position, player.position);
+                float worldAngle = std::atan2(fromDir.x, -fromDir.z);
+                damageIndicatorAngle = worldAngle - player.yaw;
+                damageIndicatorTimer = 0.65f;
                 AddScreenShake(0.18f, 0.22f);
                 magic.SpawnBurst(it->position, it->color, 6, 3.5f);
                 remove = true;

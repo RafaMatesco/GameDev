@@ -37,4 +37,10 @@ private:
     SoundSystem* sound_ = nullptr;
     bool customFontLoaded_ = false;
     mutable uint64_t lastHoveredBtnId_ = 0;
+    Texture2D iconGrimoire_{};
+    Texture2D iconRune_{};
+    Texture2D iconPotion_{};
+    Texture2D iconRelic_{};
+    Texture2D iconGem_{};
+    Texture2D iconGold_{};
 };

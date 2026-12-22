@@ -595,6 +595,10 @@ void Renderer::DrawScene(const World& world, const Player& player, const MagicSy
             eRigKind = RigKind::SkeletonMage;
             eScale = 1.22f;
             eTint = Color{ 215, 170, 255, 255 };
+        } else if (e.kind == EnemyKind::Boss) {
+            eRigKind = RigKind::SkeletonMage;
+            eScale = 1.65f;
+            eTint = Color{ 255, 215, 115, 255 };
         }
         if (e.hitFlashTimer > 0.0f) {
             eTint = Color{ 255, 130, 130, 255 };

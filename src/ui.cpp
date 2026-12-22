@@ -2,6 +2,21 @@
 #include "raymath.h"
 
 #include <cmath>
+#include <string>
+
+static Texture2D LoadIconTex(const char* relPath) {
+    if (FileExists(relPath)) return LoadTexture(relPath);
+    std::string p2 = std::string("../../") + relPath;
+    if (FileExists(p2.c_str())) return LoadTexture(p2.c_str());
+    const char* appDir = GetApplicationDirectory();
+    if (appDir && appDir[0] != '\0') {
+        std::string inApp = std::string(appDir) + relPath;
+        if (FileExists(inApp.c_str())) return LoadTexture(inApp.c_str());
+        std::string appP2 = std::string(appDir) + "../../" + relPath;
+        if (FileExists(appP2.c_str())) return LoadTexture(appP2.c_str());
+    }
+    return Texture2D{};
+}
 
 void UIManager::Init() {
     const char* candidatePaths[] = {
@@ -30,9 +45,23 @@ void UIManager::Init() {
     if (!customFontLoaded_) {
         font_ = GetFontDefault();
     }
+
+    iconGrimoire_ = LoadIconTex("assets/icons/grimoire.png");
+    iconRune_     = LoadIconTex("assets/icons/rune.png");
+    iconPotion_   = LoadIconTex("assets/icons/potion.png");
+    iconRelic_    = LoadIconTex("assets/icons/relic.png");
+    iconGem_      = LoadIconTex("assets/icons/gem.png");
+    iconGold_     = LoadIconTex("assets/icons/gold.png");
 }
 
 void UIManager::Shutdown() {
+    auto unloadTex = [](Texture2D& t) { if (t.id > 0) { UnloadTexture(t); t.id = 0; } };
+    unloadTex(iconGrimoire_);
+    unloadTex(iconRune_);
+    unloadTex(iconPotion_);
+    unloadTex(iconRelic_);
+    unloadTex(iconGem_);
+    unloadTex(iconGold_);
     if (customFontLoaded_) {
         UnloadFont(font_);
         customFontLoaded_ = false;
@@ -113,6 +142,23 @@ bool UIManager::DrawButton(Rectangle rect, const char* label, float fontSize, Co
 void UIManager::DrawItemIcon(Rectangle rect, int itemId) const {
     const ItemDef& def = GetItemDef(itemId);
     Color rc = GetRarityColor(def.rarity);
+
+    const Texture2D* tex = nullptr;
+    switch (def.category) {
+        case ItemCategory::Grimoire:   tex = &iconGrimoire_; break;
+        case ItemCategory::Rune:       tex = &iconRune_; break;
+        case ItemCategory::Consumable: tex = &iconPotion_; break;
+        case ItemCategory::Relic:      tex = &iconRelic_; break;
+        case ItemCategory::Material:   tex = (def.valueGold >= 120) ? &iconGold_ : &iconGem_; break;
+    }
+    if (tex && tex->id > 0) {
+        float side = ((rect.width < rect.height) ? rect.width : rect.height) * 0.56f;
+        Rectangle src{ 0.0f, 0.0f, static_cast<float>(tex->width), static_cast<float>(tex->height) };
+        Rectangle dst{ rect.x + (rect.width - side) * 0.5f, rect.y + (rect.height - side) * 0.44f, side, side };
+        DrawTexturePro(*tex, src, dst, Vector2{ 0, 0 }, 0.0f, rc);
+        return;
+    }
+
     float cx = rect.x + rect.width * 0.5f;
     float cy = rect.y + rect.height * 0.48f;
     float r = ((rect.width < rect.height) ? rect.width : rect.height) * 0.26f;

@@ -586,11 +586,13 @@ int main() {
         BeginDrawing();
         Color skyColor = isHub
             ? Color{ 165, 208, 232, 255 }
-            : (game.activeContract == ContractId::SolarTower
-                ? Color{ 232, 178, 128, 255 }
-                : (game.activeContract == ContractId::ArcaneAbyss
-                    ? Color{ 38, 30, 62, 255 }
-                    : Color{ 148, 194, 236, 255 }));
+            : (game.eclipseTimer > 0.0f
+                ? Color{ 24, 16, 42, 255 }
+                : (game.activeContract == ContractId::SolarTower
+                    ? Color{ 232, 178, 128, 255 }
+                    : (game.activeContract == ContractId::ArcaneAbyss
+                        ? Color{ 38, 30, 62, 255 }
+                        : Color{ 148, 194, 236, 255 })));
         ClearBackground(skyColor);
 
         BeginMode3D(camera);
@@ -927,6 +929,12 @@ int main() {
             if (!uiOpen && player.parryTimer > 0.0f) {
                 DrawRing(Vector2{ sw * 0.5f, sh * 0.5f }, 22.0f * s, 26.0f * s, 0, 360, 24, Color{ 120, 245, 255, 210 });
             }
+            if (!uiOpen && game.damageIndicatorTimer > 0.0f) {
+                float deg = game.damageIndicatorAngle * RAD2DEG - 90.0f;
+                float a = std::clamp(game.damageIndicatorTimer / 0.65f, 0.0f, 1.0f);
+                DrawRing(Vector2{ sw * 0.5f, sh * 0.5f }, 42.0f * s, 50.0f * s, deg - 24.0f, deg + 24.0f, 12,
+                         Color{ 255, 65, 65, static_cast<unsigned char>(210.0f * a) });
+            }
             if (!uiOpen && game.hitmarkerTimer > 0.0f) {
                 float cx = sw * 0.5f;
                 float cy = sh * 0.5f;
@@ -954,6 +962,16 @@ int main() {
         }
 
         if (game.phase == RunPhase::Playing) {
+            // Barra de Vida do Mini-Boss no topo quando próximo (<= 50m)
+            for (const auto& e : game.enemies) {
+                if (e.alive && e.kind == EnemyKind::Boss && Vector3Distance(e.position, player.position) <= 50.0f) {
+                    float bw = 380.0f * s;
+                    float bx = sw * 0.5f - bw * 0.5f;
+                    float by = 56.0f * s;
+                    ui.DrawSmoothBar(bx, by, bw, 22.0f * s, e.hp, e.maxHp, Color{ 220, 65, 95, 255 }, "GUARDIAO DA RELIQUIA");
+                    break;
+                }
+            }
             const int mins = static_cast<int>(game.collapseTimer) / 60;
             const int secs = static_cast<int>(game.collapseTimer) % 60;
             Color timerColor = (game.collapseTimer < 25.0f) ? Color{ 255, 95, 95, 255 } : Color{ 230, 240, 252, 255 };
