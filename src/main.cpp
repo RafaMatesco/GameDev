@@ -407,17 +407,33 @@ int main() {
                         audio.PlayUIClick();
                     }
                     const float gravScale = (game.activeModifier == RunModifier::LowGravity) ? 0.55f : 1.0f;
-                player.Update(activeWorld, magic.tempPlatforms, dt, gravScale, game.save.GetSpeedMultiplier());
+                    // Peso da mochila: carregar muitos itens reduz levemente a velocidade (até -18%)
+                    float bagFill = (game.backpack.maxSlots > 0)
+                        ? std::clamp(static_cast<float>(game.backpack.items.size()) / static_cast<float>(game.backpack.maxSlots), 0.0f, 1.0f)
+                        : 0.0f;
+                    float weightSpeedScale = 1.0f - bagFill * 0.18f;
+                    player.Update(activeWorld, magic.tempPlatforms, dt, gravScale, game.save.GetSpeedMultiplier() * weightSpeedScale);
                     Vector3 aimDir = player.GetAimDirection();
 
                     if (IsMouseButtonDown(MOUSE_BUTTON_LEFT)) {
+                        player.chargeTime = std::min(0.60f, player.chargeTime + dt);
+                    } else if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) {
+                        float chargeRatio = std::clamp(player.chargeTime / 0.60f, 0.0f, 1.0f);
+                        player.chargeTime = 0.0f;
                         float prevCd = magic.primaryCooldown;
-                        magic.TryCastPrimary(player, aimDir);
+                        magic.TryCastPrimary(player, aimDir, chargeRatio);
                         if (prevCd <= 0.0f && magic.primaryCooldown > 0.0f) {
                             audio.PlayCast(player.activeClass);
                             Vector3 spawnPos = Vector3Add(player.position, Vector3{ 0.0f, Player::kEyeHeight - 0.12f, 0.0f });
                             net.SendSpellCast(0, spawnPos, aimDir, player.activeClass, isHub);
                         }
+                    }
+                    if (IsMouseButtonPressed(MOUSE_BUTTON_RIGHT) && player.parryCooldown <= 0.0f && player.stamina >= 20.0f) {
+                        player.stamina -= 20.0f;
+                        player.parryTimer = 0.28f;
+                        player.parryCooldown = 1.2f;
+                        audio.PlayUIEquip();
+                        magic.SpawnBurst(Vector3Add(player.position, Vector3{ 0.0f, 1.2f, 0.0f }), Color{ 120, 235, 255, 255 }, 10, 3.0f);
                     }
                     if (!altHeld && IsKeyPressed(KEY_Q)) {
                         magic.TryCastUtility1(player, aimDir);
@@ -568,7 +584,14 @@ int main() {
         }
 
         BeginDrawing();
-        ClearBackground(isHub ? Color{ 165, 208, 232, 255 } : Color{ 148, 194, 236, 255 });
+        Color skyColor = isHub
+            ? Color{ 165, 208, 232, 255 }
+            : (game.activeContract == ContractId::SolarTower
+                ? Color{ 232, 178, 128, 255 }
+                : (game.activeContract == ContractId::ArcaneAbyss
+                    ? Color{ 38, 30, 62, 255 }
+                    : Color{ 148, 194, 236, 255 }));
+        ClearBackground(skyColor);
 
         BeginMode3D(camera);
         renderer.DrawScene(activeWorld, player, magic, isHub ? emptyState : game, camera,
@@ -893,6 +916,17 @@ int main() {
                     ui.DrawTextSmooth(txt, sp.x - tw * 0.5f, sp.y, fs, dc);
                 }
             }
+            if (!uiOpen && player.chargeTime > 0.06f) {
+                float cr = std::clamp(player.chargeTime / 0.60f, 0.0f, 1.0f);
+                float bw = 64.0f * s;
+                float bx = sw * 0.5f - bw * 0.5f;
+                float by = sh * 0.5f + 22.0f * s;
+                DrawRectangleRounded(Rectangle{ bx, by, bw, 6.0f * s }, 0.5f, 4, Color{ 20, 24, 34, 200 });
+                DrawRectangleRounded(Rectangle{ bx, by, bw * cr, 6.0f * s }, 0.5f, 4, cr >= 0.75f ? GOLD : Color{ 110, 225, 255, 240 });
+            }
+            if (!uiOpen && player.parryTimer > 0.0f) {
+                DrawRing(Vector2{ sw * 0.5f, sh * 0.5f }, 22.0f * s, 26.0f * s, 0, 360, 24, Color{ 120, 245, 255, 210 });
+            }
             if (!uiOpen && game.hitmarkerTimer > 0.0f) {
                 float cx = sw * 0.5f;
                 float cy = sh * 0.5f;
@@ -911,6 +945,12 @@ int main() {
         if (!isMenu && (isHub || game.phase == RunPhase::Playing)) {
             Color stamCol = player.staminaExhausted ? Color{ 195, 110, 55, 255 } : Color{ 235, 192, 68, 255 };
             ui.DrawSmoothBar(16.0f * s, sh - 22.0f * s, 236.0f * s, 14.0f * s, player.stamina, player.maxStamina, stamCol, "ESTAMINA");
+            if (game.phase == RunPhase::Playing && !game.backpack.items.empty() && game.backpack.maxSlots > 0) {
+                int weightPct = static_cast<int>(std::clamp(static_cast<float>(game.backpack.items.size()) / static_cast<float>(game.backpack.maxSlots), 0.0f, 1.0f) * 18.0f);
+                if (weightPct > 0) {
+                    ui.DrawTextSmooth(TextFormat("Peso Mochila: -%d%% vel", weightPct), 262.0f * s, sh - 21.0f * s, 11.5f * s, Color{ 235, 185, 110, 255 });
+                }
+            }
         }
 
         if (game.phase == RunPhase::Playing) {

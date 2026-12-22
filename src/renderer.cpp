@@ -444,8 +444,12 @@ void Renderer::DrawScene(const World& world, const Player& player, const MagicSy
     }
 
     const float time = static_cast<float>(GetTime());
+    constexpr float kBlockCullDist = 135.0f;
+    constexpr float kEntityCullDist = 95.0f;
 
     for (const auto& block : world.blocks) {
+        float maxExtent = std::max(block.size.x, block.size.z) * 0.5f;
+        if (Vector3Distance(block.center, camera.position) > kBlockCullDist + maxExtent) continue;
         if (block.kind == BlockKind::Portal) {
             DrawCylinder(block.center, block.size.x * 0.5f, block.size.x * 0.5f, block.size.y, 24, block.color);
             // Arco de pedra do portal (colunas 3D KayKit com fallback procedural)
@@ -554,8 +558,9 @@ void Renderer::DrawScene(const World& world, const Player& player, const MagicSy
         }
     }
 
-    // Cofres 3D KayKit (com fallback procedural)
+    // Cofres 3D KayKit (com fallback procedural e Distance Culling)
     for (const auto& v : game.vaults) {
+        if (Vector3Distance(v.position, camera.position) > kEntityCullDist) continue;
         PropKind ck = v.isMain ? PropKind::ChestGold : PropKind::Chest;
         if (propLoaded_[static_cast<size_t>(ck)]) {
             float sc = v.isMain ? 1.15f : 0.82f;
@@ -574,10 +579,11 @@ void Renderer::DrawScene(const World& world, const Player& player, const MagicSy
         DrawCube(Vector3Add(v.position, Vector3{ 0.0f, 0.05f, s * 0.41f }), s * 0.22f, s * 0.24f, 0.12f, GOLD);
     }
 
-    // Guardas / Esqueletos 3D animados (Sentry, Scout, Brute) com fallback procedural
+    // Guardas / Esqueletos 3D animados (Sentry, Scout, Brute) com fallback procedural e Distance Culling
     for (size_t ei = 0; ei < game.enemies.size(); ++ei) {
         const auto& e = game.enemies[ei];
         if (!e.alive) continue;
+        if (Vector3Distance(e.position, camera.position) > kEntityCullDist) continue;
 
         RigKind eRigKind = RigKind::SkeletonWarrior;
         float eScale = 0.85f;
@@ -825,10 +831,16 @@ void Renderer::DrawScene(const World& world, const Player& player, const MagicSy
         }
     }
 
-    // Anel luminoso do portal de extração
+    // Anel luminoso + Farol vertical do portal de extração (visível de todo o mapa ao canalizar)
     if (game.playerInPortal || game.extractProgress > 0.0f) {
         float h = 0.25f + game.extractProgress * 2.2f;
         DrawCylinderWires(game.portalCenter, game.portalRadius, game.portalRadius, h, 24, Color{ 120, 245, 255, 255 });
+        if (game.extractProgress > 0.0f) {
+            float beamH = 12.0f + game.extractProgress * 26.0f;
+            float beamR = 0.55f + std::sin(time * 8.0f) * 0.10f;
+            DrawCylinder(game.portalCenter, beamR, beamR * 0.65f, beamH, 16, Color{ 95, 235, 255, 95 });
+            DrawCylinderWires(game.portalCenter, beamR * 1.25f, beamR * 0.9f, beamH, 12, Color{ 165, 250, 255, 190 });
+        }
     }
 
     // Barra de vida simples sobre inimigos feridos

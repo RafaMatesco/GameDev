@@ -22,6 +22,9 @@ struct Player {
     float maxStamina = 100.0f;
     float staminaRegenDelay = 0.0f;
     bool staminaExhausted = false;
+    float parryTimer = 0.0f;
+    float parryCooldown = 0.0f;
+    float chargeTime = 0.0f;
     float impulseTimer = 0.0f;
 
     static constexpr float kHeight = 1.8f;

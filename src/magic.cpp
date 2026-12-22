@@ -153,27 +153,81 @@ void MagicSystem::Update(const World& world, float dt) {
     }
 }
 
-void MagicSystem::TryCastPrimary(Player& player, const Vector3& aimDir) {
+void MagicSystem::TryCastPrimary(Player& player, const Vector3& aimDir, float chargeRatio) {
     if (primaryCooldown > 0.0f) return;
 
+    chargeRatio = std::clamp(chargeRatio, 0.0f, 1.0f);
+    const bool isCharged = (chargeRatio >= 0.75f);
+    const float dmgScale = 1.0f + chargeRatio * 0.75f;
+
     float manaCost = 8.0f;
-    float cd = 0.24f;
+    float cd = 0.28f;
     float speed = 34.0f;
     float radius = 0.20f;
     float dmg = 18.0f;
+    float knockback = 0.0f;
+    float splashRadius = 0.0f;
+    bool piercing = false;
+    int count = 1;
+    float spread = 0.0f;
     Color col{ 255, 128, 40, 255 };
 
     switch (player.activeClass) {
         case ClassType::FireMage:
-            manaCost = 8.0f;  cd = 0.24f; speed = 34.0f; radius = 0.20f; dmg = 18.0f; col = { 255, 128, 40, 255 }; break;
+            // Explosivo em área (Passiva: +12% dano); carregado = Meteoro Incandescente
+            manaCost = isCharged ? 16.0f : 9.0f;
+            cd = isCharged ? 0.50f : 0.30f;
+            speed = isCharged ? 28.0f : 34.0f;
+            radius = isCharged ? 0.42f : 0.22f;
+            dmg = 20.0f * 1.12f * dmgScale;
+            splashRadius = isCharged ? 4.5f : 2.2f;
+            knockback = isCharged ? 4.5f : 1.5f;
+            col = isCharged ? Color{ 255, 78, 25, 255 } : Color{ 255, 128, 40, 255 };
+            break;
         case ClassType::GravityWarrior:
-            manaCost = 14.0f; cd = 0.55f; speed = 20.0f; radius = 0.34f; dmg = 34.0f; col = { 165, 92, 255, 255 }; break;
+            // Esfera pesada com forte empurrão (derruba no abismo); carregado = onda gravitacional
+            manaCost = isCharged ? 20.0f : 13.0f;
+            cd = isCharged ? 0.72f : 0.55f;
+            speed = isCharged ? 17.0f : 22.0f;
+            radius = isCharged ? 0.52f : 0.34f;
+            dmg = 34.0f * dmgScale;
+            knockback = isCharged ? 9.0f : 5.2f;
+            splashRadius = isCharged ? 5.0f : 2.5f;
+            col = isCharged ? Color{ 210, 110, 255, 255 } : Color{ 165, 92, 255, 255 };
+            break;
         case ClassType::ShadowWarlock:
-            manaCost = 10.0f; cd = 0.32f; speed = 38.0f; radius = 0.18f; dmg = 24.0f; col = { 110, 62, 165, 255 }; break;
+            // Rajada de 2 lanças rápidas (3 perfurantes quando carregado!)
+            manaCost = isCharged ? 16.0f : 10.0f;
+            cd = isCharged ? 0.48f : 0.34f;
+            speed = 42.0f;
+            radius = isCharged ? 0.22f : 0.16f;
+            dmg = 14.0f * dmgScale;
+            count = isCharged ? 3 : 2;
+            spread = isCharged ? 0.08f : 0.05f;
+            piercing = isCharged;
+            col = isCharged ? Color{ 175, 85, 245, 255 } : Color{ 118, 66, 178, 255 };
+            break;
         case ClassType::WindDruid:
-            manaCost = 6.0f;  cd = 0.18f; speed = 42.0f; radius = 0.16f; dmg = 14.0f; col = { 92, 230, 155, 255 }; break;
+            // Lâmina veloz; carregado = Tornado Cortante perfurante
+            manaCost = isCharged ? 14.0f : 6.0f;
+            cd = isCharged ? 0.42f : 0.22f;
+            speed = isCharged ? 50.0f : 44.0f;
+            radius = isCharged ? 0.38f : 0.18f;
+            dmg = 15.0f * dmgScale;
+            piercing = isCharged;
+            knockback = isCharged ? 4.0f : 1.0f;
+            col = isCharged ? Color{ 140, 255, 195, 255 } : Color{ 92, 230, 155, 255 };
+            break;
         case ClassType::SpaceSorcerer:
-            manaCost = 12.0f; cd = 0.40f; speed = 48.0f; radius = 0.22f; dmg = 28.0f; col = { 82, 215, 255, 255 }; break;
+            // Dardo espacial perfurante ultra-rápido; carregado = Raio Prismático
+            manaCost = isCharged ? 18.0f : 11.0f;
+            cd = isCharged ? 0.56f : 0.38f;
+            speed = isCharged ? 68.0f : 52.0f;
+            radius = isCharged ? 0.30f : 0.20f;
+            dmg = 27.0f * dmgScale;
+            piercing = true;
+            col = isCharged ? Color{ 150, 245, 255, 255 } : Color{ 82, 215, 255, 255 };
+            break;
     }
 
     if (player.mana < manaCost) return;
@@ -182,20 +236,29 @@ void MagicSystem::TryCastPrimary(Player& player, const Vector3& aimDir) {
     primaryCooldown = primaryMaxCooldown;
 
     Vector3 dir = Vector3Normalize(aimDir);
+    Vector3 right = GetRightXZ(player.yaw);
     Vector3 spawnPos = Vector3Add(player.position, Vector3{ 0.0f, Player::kEyeHeight - 0.12f, 0.0f });
     spawnPos = Vector3Add(spawnPos, Vector3Scale(dir, 0.85f));
 
-    Projectile p{};
-    p.position = spawnPos;
-    p.velocity = Vector3Scale(dir, speed);
-    p.radius = radius;
-    p.lifetime = 2.6f;
-    p.damage = dmg;
-    p.color = col;
-    p.ownerClass = player.activeClass;
-    projectiles.push_back(p);
+    for (int i = 0; i < count; ++i) {
+        float offset = (count == 1) ? 0.0f : (static_cast<float>(i) - (count - 1) * 0.5f) * spread;
+        Vector3 shotDir = Vector3Normalize(Vector3Add(dir, Vector3Scale(right, offset)));
+        Projectile p{};
+        p.position = spawnPos;
+        p.velocity = Vector3Scale(shotDir, speed);
+        p.radius = radius;
+        p.lifetime = isCharged ? 3.2f : 2.6f;
+        p.damage = dmg;
+        p.knockback = knockback;
+        p.splashRadius = splashRadius;
+        p.piercing = piercing;
+        p.charged = isCharged;
+        p.color = col;
+        p.ownerClass = player.activeClass;
+        projectiles.push_back(p);
+    }
 
-    SpawnBurst(spawnPos, p.color, 4, 2.2f);
+    SpawnBurst(spawnPos, col, isCharged ? 12 : 5, isCharged ? 4.2f : 2.4f);
 }
 
 void MagicSystem::TryCastUtility1(Player& player, const Vector3& aimDir) {

@@ -114,7 +114,18 @@ void SoundSystem::Shutdown() {
 
 void SoundSystem::PlayCast(ClassType type) {
     if (!ready_) return;
-    PlaySound(type == ClassType::FireMage ? castFire_ : castGravity_);
+    switch (type) {
+        case ClassType::FireMage:
+            SetSoundPitch(castFire_, 0.88f); PlaySound(castFire_); break;
+        case ClassType::GravityWarrior:
+            SetSoundPitch(castGravity_, 0.68f); PlaySound(castGravity_); break;
+        case ClassType::ShadowWarlock:
+            SetSoundPitch(castFire_, 1.38f); PlaySound(castFire_); break;
+        case ClassType::WindDruid:
+            SetSoundPitch(castGravity_, 1.25f); PlaySound(castGravity_); break;
+        case ClassType::SpaceSorcerer:
+            SetSoundPitch(castFire_, 1.60f); PlaySound(castFire_); break;
+    }
 }
 
 void SoundSystem::PlayHit(bool isKill) {

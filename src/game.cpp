@@ -197,7 +197,7 @@ void ExtractionState::ResetRun(bool goToPlaying, ContractId contract) {
     bagGold = 0;
     enemiesDefeated = 0;
     alarmLevel = 0;
-    collapseTimer = (contract == ContractId::ArcaneAbyss) ? 115.0f : (contract == ContractId::SolarTower ? 135.0f : 150.0f);
+    collapseTimer = (contract == ContractId::ArcaneAbyss) ? 1500.0f : (contract == ContractId::SolarTower ? 1200.0f : 900.0f);
     maxCollapseTimer = collapseTimer;
     extractProgress = 0.0f;
     playerInPortal = false;
@@ -215,6 +215,13 @@ void ExtractionState::ResetRun(bool goToPlaying, ContractId contract) {
 
     auto makeVault = [](Vector3 pos, int gold, float dur, bool isMain, bool isOuter) {
         Vault v{};
+        // Variação procedural sutil na posição de cofres secundários a cada run
+        if (!isMain) {
+            float jx = ((static_cast<float>(std::rand() % 100) / 100.0f) - 0.5f) * 1.4f;
+            float jz = ((static_cast<float>(std::rand() % 100) / 100.0f) - 0.5f) * 1.4f;
+            pos.x += jx;
+            pos.z += jz;
+        }
         v.position = pos;
         v.rewardGold = gold;
         v.openDuration = dur;
@@ -264,6 +271,32 @@ void ExtractionState::ResetRun(bool goToPlaying, ContractId contract) {
         SpawnEnemy(EnemyKind::Brute,  {  20.0f, 1.5f,  -3.5f }, { 20.0f, 1.5f,  -6.5f });
         SpawnEnemy(EnemyKind::Sentry, {   0.0f, 2.7f, -22.0f }, {  0.0f, 2.7f, -26.0f });
     }
+
+    // Cofres e esquadrões extras do Arquipélago Expandido (runs de 15-25 min)
+    vaults.push_back(makeVault({    0.0f, 2.0f, -112.0f }, 420, 2.2f, true,  true)); // Santuário Norte
+    vaults.push_back(makeVault({  -14.0f, 2.0f, -104.0f }, 220, 1.6f, false, true));
+    vaults.push_back(makeVault({   14.0f, 2.0f, -104.0f }, 220, 1.6f, false, true));
+    vaults.push_back(makeVault({ -108.0f, 1.0f,  -28.0f }, 200, 1.5f, false, true)); // Ilha Oeste
+    vaults.push_back(makeVault({ -102.0f, 1.0f,  -12.0f }, 180, 1.5f, false, false));
+    vaults.push_back(makeVault({  108.0f, 1.3f,  -28.0f }, 200, 1.5f, false, true)); // Ilha Leste
+    vaults.push_back(makeVault({  102.0f, 1.3f,  -12.0f }, 180, 1.5f, false, false));
+    vaults.push_back(makeVault({  -84.0f, 0.5f,   84.0f }, 190, 1.5f, false, false)); // Sul-Oeste
+    vaults.push_back(makeVault({   84.0f, 1.0f,   84.0f }, 190, 1.5f, false, false)); // Sul-Leste
+    vaults.push_back(makeVault({ -105.0f, 3.5f, -108.0f }, 360, 1.9f, true,  true)); // Ilha Tesouro NW
+    vaults.push_back(makeVault({  105.0f, 3.5f, -108.0f }, 360, 1.9f, true,  true)); // Ilha Tesouro NE
+
+    // Guardiões do Arquipélago (com Distance Culling na IA)
+    SpawnEnemy(EnemyKind::Brute,  {    0.0f, 1.5f, -104.0f }, {   10.0f, 1.5f, -104.0f });
+    SpawnEnemy(EnemyKind::Sentry, {  -10.0f, 1.5f,  -98.0f }, {  -10.0f, 1.5f, -114.0f });
+    SpawnEnemy(EnemyKind::Sentry, {   10.0f, 1.5f, -114.0f }, {   10.0f, 1.5f,  -98.0f });
+    SpawnEnemy(EnemyKind::Scout,  { -104.0f, 0.5f,  -30.0f }, { -104.0f, 0.5f,  -14.0f });
+    SpawnEnemy(EnemyKind::Brute,  { -114.0f, 0.5f,  -18.0f }, { -102.0f, 0.5f,  -18.0f });
+    SpawnEnemy(EnemyKind::Sentry, {  104.0f, 0.8f,  -30.0f }, {  104.0f, 0.8f,  -14.0f });
+    SpawnEnemy(EnemyKind::Brute,  {  114.0f, 0.8f,  -18.0f }, {  102.0f, 0.8f,  -18.0f });
+    SpawnEnemy(EnemyKind::Scout,  {  -80.0f, 0.0f,   80.0f }, {  -88.0f, 0.0f,   88.0f });
+    SpawnEnemy(EnemyKind::Sentry, {   80.0f, 0.5f,   80.0f }, {   88.0f, 0.5f,   88.0f });
+    SpawnEnemy(EnemyKind::Brute,  { -105.0f, 3.0f, -102.0f }, { -105.0f, 3.0f, -112.0f });
+    SpawnEnemy(EnemyKind::Brute,  {  105.0f, 3.0f, -102.0f }, {  105.0f, 3.0f, -112.0f });
 
     if (goToPlaying) {
         activeModifier = static_cast<RunModifier>(std::rand() % 5);
@@ -385,7 +418,15 @@ void ExtractionState::Update(Player& player, const World& world, MagicSystem& ma
                 float dealt = pit->damage * dmgMult;
                 e.hp -= dealt;
                 e.hitFlashTimer = 0.12f;
-                magic.SpawnBurst(pit->position, pit->color, 7, 4.0f);
+                if (pit->knockback > 0.0f) {
+                    Vector3 pushDir = Vector3Normalize(Vector3{ pit->velocity.x, 0.0f, pit->velocity.z });
+                    float resist = (e.kind == EnemyKind::Brute) ? 0.35f : 1.0f;
+                    MoveEnemyWithCollision(e, world, pushDir.x * pit->knockback * 0.22f * resist, pushDir.z * pit->knockback * 0.22f * resist, false);
+                }
+                if (pit->splashRadius > 0.0f) {
+                    magic.shockwaves.push_back(Shockwave{ pit->position, 0.5f, pit->splashRadius, 0.28f, 0.28f, pit->color });
+                }
+                magic.SpawnBurst(pit->position, pit->color, pit->charged ? 14 : 7, pit->charged ? 5.2f : 4.0f);
                 bool killed = false;
                 if (e.hp <= 0.0f) {
                     e.alive = false;
@@ -397,8 +438,8 @@ void ExtractionState::Update(Player& player, const World& world, MagicSystem& ma
                     AddKillFeed(TextFormat("Voce derrotou %s (+%dg)", GetEnemyKindName(e.kind), e.rewardGold), Color{ 255, 225, 130, 255 });
                 }
                 TriggerHitFeedback(Vector3Add(e.position, Vector3{ 0.0f, e.height + 0.25f, 0.0f }), dealt, pit->color, killed);
-                hitEnemy = true;
-                break;
+                hitEnemy = !pit->piercing;
+                if (hitEnemy) break;
             }
         }
         if (hitEnemy) {
@@ -427,9 +468,12 @@ void ExtractionState::Update(Player& player, const World& world, MagicSystem& ma
     }
 
     // 4) IA aprimorada + consciência de borda + gravidade real dos inimigos
-    const float detectRange = 13.0f + alarmLevel * 3.0f;
+    // Quando o jogador está canalizando a extração, o farol do portal atrai guardiões de muito mais longe!
+    const float detectRange = (extractProgress > 0.0f ? 28.0f : 13.0f) + alarmLevel * 3.0f;
     for (auto& e : enemies) {
         if (!e.alive) continue;
+        // Distance Culling de IA: economiza CPU em arquipélagos grandes
+        if (Vector3Distance(e.position, player.position) > 95.0f) continue;
         e.hitFlashTimer = std::max(0.0f, e.hitFlashTimer - dt);
         e.attackCooldown = std::max(0.0f, e.attackCooldown - dt);
         e.strafeTimer -= dt;
@@ -457,8 +501,9 @@ void ExtractionState::Update(Player& player, const World& world, MagicSystem& ma
             e.alive = false;
             enemiesDefeated++;
             save.totalKills++;
-            bagGold += e.rewardGold;
-            AddKillFeed(TextFormat("%s caiu no vazio! (+%dg)", GetEnemyKindName(e.kind), e.rewardGold), Color{ 120, 235, 255, 255 });
+            int bonusGold = static_cast<int>(e.rewardGold * 1.5f);
+            bagGold += bonusGold;
+            AddKillFeed(TextFormat("Queda no Abismo! %s (+%dg)", GetEnemyKindName(e.kind), bonusGold), Color{ 120, 235, 255, 255 });
             continue;
         }
 
@@ -538,13 +583,36 @@ void ExtractionState::Update(Player& player, const World& world, MagicSystem& ma
             remove = true;
         }
         if (!remove && Vector3Distance(it->position, playerCenter) <= Player::kRadius + it->radius + 0.18f) {
-            player.hp = std::max(0.0f, player.hp - it->damage);
-            magic.SpawnBurst(it->position, it->color, 6, 3.5f);
-            remove = true;
-            if (player.hp <= 0.0f) {
-                phase = RunPhase::Defeated;
-                save.Save();
-                ShowMessage("Voce foi derrotado e perdeu o saque da run!", 5.0f);
+            if (player.parryTimer > 0.0f) {
+                // PARRY ARCANO: reflete o projétil inimigo de volta com 2x dano!
+                Projectile reflected{};
+                reflected.position = it->position;
+                reflected.velocity = Vector3Scale(it->velocity, -1.6f);
+                reflected.radius = it->radius * 1.35f;
+                reflected.lifetime = 2.5f;
+                reflected.damage = it->damage * 2.0f;
+                reflected.knockback = 4.5f;
+                reflected.charged = true;
+                reflected.color = GOLD;
+                reflected.ownerClass = player.activeClass;
+                magic.projectiles.push_back(reflected);
+                magic.SpawnBurst(it->position, GOLD, 14, 5.0f);
+                AddScreenShake(0.10f, 0.12f);
+                ShowMessage("PARRY ARCANO! Projetil refletido (2x dano)!", 1.8f);
+                hitSoundPending = true;
+                hitmarkerKill = true;
+                remove = true;
+            } else {
+                float dmgTaken = (player.activeClass == ClassType::GravityWarrior) ? (it->damage * 0.85f) : it->damage;
+                player.hp = std::max(0.0f, player.hp - dmgTaken);
+                AddScreenShake(0.18f, 0.22f);
+                magic.SpawnBurst(it->position, it->color, 6, 3.5f);
+                remove = true;
+                if (player.hp <= 0.0f) {
+                    phase = RunPhase::Defeated;
+                    save.Save();
+                    ShowMessage("Voce foi derrotado e perdeu o saque da run!", 5.0f);
+                }
             }
         }
 
@@ -555,24 +623,49 @@ void ExtractionState::Update(Player& player, const World& world, MagicSystem& ma
         }
     }
 
-    // 6) Portal de extração
-    Vector3 toPortal = Vector3Subtract(player.position, portalCenter);
-    toPortal.y = 0.0f;
-    playerInPortal = (Vector3Length(toPortal) <= portalRadius && std::fabs(player.position.y - portalCenter.y) < 2.2f);
+    // 6) Portais de extração (Padrão, Relâmpago Leste -200g, Emergência Oeste sem mochila)
+    playerInPortal = false;
+    int portalType = 0; // 0 = padrão, 1 = relâmpago (x > 50), 2 = emergência (x < -50)
+    for (const auto& block : world.blocks) {
+        if (block.kind != BlockKind::Portal) continue;
+        Vector3 toPortal = Vector3Subtract(player.position, block.center);
+        toPortal.y = 0.0f;
+        if (Vector3Length(toPortal) <= portalRadius && std::fabs(player.position.y - block.center.y) < 2.2f) {
+            playerInPortal = true;
+            portalCenter = block.center;
+            if (block.center.x > 50.0f) portalType = 1;
+            else if (block.center.x < -50.0f) portalType = 2;
+            break;
+        }
+    }
     if (playerInPortal) {
-        extractProgress += dt / extractDuration;
-        if (extractProgress >= 1.0f) {
-            extractProgress = 1.0f;
-            save.bankGold += bagGold;
-            for (const auto& item : backpack.items) {
-                save.AddToStash(item.id, item.quantity);
+        float dur = (portalType == 1) ? 1.5f : (portalType == 2 ? 2.0f : extractDuration);
+        if (portalType == 1 && (save.bankGold + bagGold) < 200) {
+            ShowMessage("Portal Relampago exige 200 ouro!", 1.5f);
+            extractProgress = 0.0f;
+        } else {
+            extractProgress += dt / dur;
+            if (extractProgress >= 1.0f) {
+                extractProgress = 1.0f;
+                if (portalType == 1) {
+                    if (bagGold >= 200) bagGold -= 200;
+                    else { int rem = 200 - bagGold; bagGold = 0; save.bankGold = std::max(0, save.bankGold - rem); }
+                }
+                if (portalType != 2) {
+                    save.bankGold += bagGold;
+                    for (const auto& item : backpack.items) {
+                        save.AddToStash(item.id, item.quantity);
+                    }
+                    ShowMessage("Extracao concluida! Saque e itens salvos no bau.", 5.0f);
+                } else {
+                    ShowMessage("Extracao de Emergencia! Voce escapou vivo sem a mochila.", 5.0f);
+                }
+                save.totalExtractions++;
+                save.Save();
+                phase = RunPhase::Extracted;
+                openVaultIndex = -1;
+                inventoryOpen = false;
             }
-            save.totalExtractions++;
-            save.Save();
-            phase = RunPhase::Extracted;
-            openVaultIndex = -1;
-            inventoryOpen = false;
-            ShowMessage("Extracao concluida! Saque e itens salvos no bau.", 5.0f);
         }
     } else {
         extractProgress = std::max(0.0f, extractProgress - dt * 0.6f);

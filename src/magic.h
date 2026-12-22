@@ -20,6 +20,10 @@ struct Projectile {
     float radius = 0.2f;
     float lifetime = 0.0f;
     float damage = 20.0f;
+    float knockback = 0.0f;
+    float splashRadius = 0.0f;
+    bool piercing = false;
+    bool charged = false;
     Color color{ ORANGE };
     ClassType ownerClass = ClassType::FireMage;
 };
@@ -72,7 +76,7 @@ struct MagicSystem {
     static const char* GetUtility2Name(ClassType type);
 
     void Update(const World& world, float dt);
-    void TryCastPrimary(Player& player, const Vector3& aimDir);
+    void TryCastPrimary(Player& player, const Vector3& aimDir, float chargeRatio = 0.0f);
     void TryCastUtility1(Player& player, const Vector3& aimDir);
     void TryCastUtility2(Player& player, const Vector3& aimDir);
     void SpawnBurst(const Vector3& pos, Color color, int count, float speed);

@@ -9,6 +9,58 @@ BoundingBox WorldBlock::GetBounds() const {
     };
 }
 
+static void AddArchipelagoExpansion(World& world, Color floorA, Color floorB, Color bridgeC, Color pillarC, Color wallC) {
+    world.arenaHalfExtent = 180.0f;
+
+    auto addBridge = [&](Vector3 from, Vector3 to, int steps, float width) {
+        for (int i = 1; i < steps; ++i) {
+            float t = static_cast<float>(i) / static_cast<float>(steps);
+            Vector3 p = Vector3Lerp(from, to, t);
+            world.blocks.push_back({ { p.x, p.y - 0.35f, p.z }, { width, 0.7f, width }, bridgeC, BlockKind::Platform });
+        }
+    };
+
+    // === ILHA NORTE: Santuário do Guardião (Mini-Boss) ===
+    addBridge({ 0.0f, 0.0f, -24.0f }, { 0.0f, 1.5f, -82.0f }, 8, 5.2f);
+    world.blocks.push_back({ { 0.0f, 1.0f, -108.0f }, { 48.0f, 1.0f, 44.0f }, floorA, BlockKind::Floor });
+    world.blocks.push_back({ { -18.0f, 4.0f, -122.0f }, { 2.4f, 6.0f, 2.4f }, pillarC, BlockKind::Solid });
+    world.blocks.push_back({ {  18.0f, 4.0f, -122.0f }, { 2.4f, 6.0f, 2.4f }, pillarC, BlockKind::Solid });
+    world.blocks.push_back({ { -18.0f, 4.0f,  -94.0f }, { 2.4f, 6.0f, 2.4f }, pillarC, BlockKind::Solid });
+    world.blocks.push_back({ {  18.0f, 4.0f,  -94.0f }, { 2.4f, 6.0f, 2.4f }, pillarC, BlockKind::Solid });
+    world.blocks.push_back({ {   0.0f, 3.0f, -128.0f }, { 22.0f, 4.0f, 1.6f }, wallC, BlockKind::Solid });
+
+    // === ILHA OESTE DISTANTE: Bosque das Ruínas ===
+    addBridge({ -48.0f, 0.2f, -4.0f }, { -84.0f, 0.5f, -20.0f }, 5, 4.6f);
+    world.blocks.push_back({ { -108.0f, 0.0f, -24.0f }, { 44.0f, 1.0f, 48.0f }, floorB, BlockKind::Floor });
+    world.blocks.push_back({ { -122.0f, 3.0f, -38.0f }, { 2.2f, 5.0f, 2.2f }, pillarC, BlockKind::Solid });
+    world.blocks.push_back({ {  -96.0f, 3.0f, -10.0f }, { 2.2f, 5.0f, 2.2f }, pillarC, BlockKind::Solid });
+    world.blocks.push_back({ { -112.0f, 1.8f, -24.0f }, { 1.4f, 2.8f, 12.0f }, wallC, BlockKind::Solid });
+    // Portal de Emergência (Oeste)
+    world.blocks.push_back({ { -122.0f, 0.6f, -6.0f }, { 4.2f, 0.2f, 4.2f }, { 235, 138, 62, 255 }, BlockKind::Portal });
+
+    // === ILHA LESTE DISTANTE: Pátio das Colunas ===
+    addBridge({ 48.0f, 0.4f, -4.0f }, { 84.0f, 0.8f, -20.0f }, 5, 4.6f);
+    world.blocks.push_back({ { 108.0f, 0.3f, -24.0f }, { 44.0f, 1.0f, 48.0f }, floorA, BlockKind::Floor });
+    world.blocks.push_back({ {  96.0f, 3.3f, -38.0f }, { 2.2f, 5.0f, 2.2f }, pillarC, BlockKind::Solid });
+    world.blocks.push_back({ { 122.0f, 3.3f, -10.0f }, { 2.2f, 5.0f, 2.2f }, pillarC, BlockKind::Solid });
+    world.blocks.push_back({ { 112.0f, 2.1f, -24.0f }, { 1.4f, 2.8f, 12.0f }, wallC, BlockKind::Solid });
+    // Portal Relâmpago (Leste)
+    world.blocks.push_back({ { 122.0f, 0.9f, -6.0f }, { 4.2f, 0.2f, 4.2f }, { 248, 205, 68, 255 }, BlockKind::Portal });
+
+    // === ILHAS SUL-OESTE & SUL-LESTE (Postos Avançados) ===
+    addBridge({ -18.0f, 0.0f, 22.0f }, { -66.0f, 0.0f, 68.0f }, 7, 4.5f);
+    world.blocks.push_back({ { -84.0f, -0.5f, 84.0f }, { 36.0f, 1.0f, 36.0f }, floorB, BlockKind::Floor });
+    world.blocks.push_back({ { -94.0f, 2.2f, 94.0f }, { 2.2f, 4.8f, 2.2f }, pillarC, BlockKind::Solid });
+
+    addBridge({ 18.0f, 0.0f, 22.0f }, { 66.0f, 0.5f, 68.0f }, 7, 4.5f);
+    world.blocks.push_back({ { 84.0f, 0.0f, 84.0f }, { 36.0f, 1.0f, 36.0f }, floorA, BlockKind::Floor });
+    world.blocks.push_back({ { 94.0f, 2.7f, 94.0f }, { 2.2f, 4.8f, 2.2f }, pillarC, BlockKind::Solid });
+
+    // === 2 ILHAS DO TESOURO ISOLADAS (NW e NE — sem ponte fixa!) ===
+    world.blocks.push_back({ { -105.0f, 2.5f, -108.0f }, { 24.0f, 1.0f, 24.0f }, floorB, BlockKind::Floor });
+    world.blocks.push_back({ {  105.0f, 2.5f, -108.0f }, { 24.0f, 1.0f, 24.0f }, floorA, BlockKind::Floor });
+}
+
 World World::CreateTestArena() {
     World world;
     world.arenaHalfExtent = 48.0f;
@@ -72,6 +124,7 @@ World World::CreateTestArena() {
     world.blocks.push_back({ { 42.5f, 1.9f, -4.5f }, { 1.4f, 2.4f, 7.0f }, wallColor, BlockKind::Solid });
     world.blocks.push_back({ { 38.0f, 1.25f, -1.0f }, { 4.2f, 1.0f, 4.2f }, platColor, BlockKind::Platform });
 
+    AddArchipelagoExpansion(world, floorMain, floorWest, bridgeColor, pillarColor, wallColor);
     return world;
 }
 
@@ -138,6 +191,7 @@ World World::CreateSolarTower() {
     world.blocks.push_back({ { -11.0f, 2.5f, -11.0f }, { 2.0f, 5.0f, 2.0f }, pillar, BlockKind::Solid });
     world.blocks.push_back({ {  11.0f, 2.5f, -11.0f }, { 2.0f, 5.0f, 2.0f }, pillar, BlockKind::Solid });
 
+    AddArchipelagoExpansion(world, stone, goldStep, goldStep, pillar, stone);
     return world;
 }
 

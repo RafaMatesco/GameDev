@@ -49,8 +49,13 @@ void Player::Update(const World& world, const std::vector<TempPlatform>& tempPla
     pitch -= mouseDelta.y * kMouseSensitivity;
     pitch = std::clamp(pitch, -1.25f, 1.15f);
 
-    // Regeneração suave de mana
-    mana = std::min(maxMana, mana + kManaRegen * dt);
+    // Regeneração suave de mana (Passiva do Feiticeiro Espacial: +35% regen)
+    float manaMult = (activeClass == ClassType::SpaceSorcerer) ? 1.35f : 1.0f;
+    mana = std::min(maxMana, mana + kManaRegen * manaMult * dt);
+
+    // Parry Arcano (timers)
+    if (parryTimer > 0.0f) parryTimer = std::max(0.0f, parryTimer - dt);
+    if (parryCooldown > 0.0f) parryCooldown = std::max(0.0f, parryCooldown - dt);
 
     if (impulseTimer > 0.0f) {
         impulseTimer = std::max(0.0f, impulseTimer - dt);
@@ -76,14 +81,17 @@ void Player::Update(const World& world, const std::vector<TempPlatform>& tempPla
             if (staminaRegenDelay > 0.0f) {
                 staminaRegenDelay = std::max(0.0f, staminaRegenDelay - dt);
             } else {
-                stamina = std::min(maxStamina, stamina + kStaminaRegen * dt);
+                float stamMult = (activeClass == ClassType::WindDruid) ? 1.6f : 1.0f;
+                stamina = std::min(maxStamina, stamina + kStaminaRegen * stamMult * dt);
                 if (staminaExhausted && stamina >= 25.0f) {
                     staminaExhausted = false;
                 }
             }
         }
 
-        float targetSpeed = (wantSprint ? kSprintSpeed : kWalkSpeed) * speedScale;
+        float classSpeedMult = (activeClass == ClassType::ShadowWarlock) ? 1.10f : 1.0f;
+        float chargeSlowMult = (chargeTime > 0.08f) ? 0.35f : 1.0f; // Reduz drasticamente sem travar!
+        float targetSpeed = (wantSprint ? kSprintSpeed : kWalkSpeed) * speedScale * classSpeedMult * chargeSlowMult;
         const float airMult = grounded ? 1.0f : kAirControl;
         Vector3 horizVel{ velocity.x, 0.0f, velocity.z };
         float curSpeed = Vector3Length(horizVel);
