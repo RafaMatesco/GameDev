@@ -490,6 +490,13 @@ void Renderer::DrawScene(const World& world, const Player& player, const MagicSy
             continue;
         } else {
             DrawCubeV(block.center, block.size, block.color);
+            // Base rochosa cônica embaixo de cada ilha principal (elimina visual de placa flutuante lisa!)
+            if (block.kind == BlockKind::Floor && block.size.x >= 18.0f && block.size.y >= 0.8f) {
+                float rad = std::min(block.size.x, block.size.z) * 0.54f;
+                float coneH = rad * 0.65f;
+                DrawCylinder(Vector3{ block.center.x, block.center.y - block.size.y * 0.5f - coneH, block.center.z },
+                             rad, rad * 0.16f, coneH, 8, Color{ 102, 94, 86, 255 });
+            }
             if (block.kind == BlockKind::Solid && block.size.y >= 3.0f) {
                 // Capitel no topo de paredes/pilares largos
                 DrawCube(Vector3{ block.center.x, block.center.y + block.size.y * 0.5f + 0.18f, block.center.z },
@@ -498,56 +505,83 @@ void Renderer::DrawScene(const World& world, const Player& player, const MagicSy
         }
     }
 
-    // Decoração 3D do Esconderijo (Hub) alinhada exatamente aos colisores das estações
+    // Decoração 3D do Esconderijo (Hub) baseada na arte conceitual oficial
     if (isHub) {
+        // Base rochosa cônica embaixo da ilha flutuante (dá silhueta orgânica de ilha no céu!)
+        DrawCylinder(Vector3{ 0.0f, -6.5f, 0.0f }, 12.8f, 2.4f, 6.0f, 9, Color{ 102, 92, 84, 255 });
+        DrawCylinder(Vector3{ -16.2f, -3.6f, 10.2f }, 2.7f, 0.6f, 3.0f, 7, Color{ 98, 88, 80, 255 });
+        DrawCylinder(Vector3{  16.2f, -3.6f, 10.2f }, 2.7f, 0.6f, 3.0f, 7, Color{ 98, 88, 80, 255 });
+
+        // Estação Oeste: Cofre Permanente + baú secundário + caixas + barris
         if (propLoaded_[static_cast<size_t>(PropKind::ChestGold)]) {
             DrawModelEx(propModels_[static_cast<size_t>(PropKind::ChestGold)],
-                        Vector3{ -6.0f, 0.0f, -3.0f }, Vector3{ 0, 1, 0 }, 35.0f, Vector3{ 1.15f, 1.15f, 1.15f }, WHITE);
+                        Vector3{ -6.0f, 0.12f, -3.0f }, Vector3{ 0, 1, 0 }, 35.0f, Vector3{ 1.18f, 1.18f, 1.18f }, WHITE);
         }
-        if (propLoaded_[static_cast<size_t>(PropKind::TableForge)]) {
-            DrawModelEx(propModels_[static_cast<size_t>(PropKind::TableForge)],
-                        Vector3{ 6.0f, 0.0f, -3.0f }, Vector3{ 0, 1, 0 }, 180.0f, Vector3{ 0.95f, 0.95f, 0.95f }, WHITE);
-        }
-        if (propLoaded_[static_cast<size_t>(PropKind::TableAlchemy)]) {
-            DrawModelEx(propModels_[static_cast<size_t>(PropKind::TableAlchemy)],
-                        Vector3{ -6.0f, 0.0f, 4.5f }, Vector3{ 0, 1, 0 }, 90.0f, Vector3{ 1.05f, 1.05f, 1.05f }, WHITE);
-        }
-        if (playerRigs_[static_cast<size_t>(RigKind::SkeletonWarrior)].loaded) {
-            DrawModelEx(playerRigs_[static_cast<size_t>(RigKind::SkeletonWarrior)].model,
-                        Vector3{ 6.0f, 0.0f, 4.5f }, Vector3{ 0, 1, 0 }, -135.0f, Vector3{ 0.88f, 0.88f, 0.88f }, Color{ 235, 190, 145, 255 });
-        }
-        if (propLoaded_[static_cast<size_t>(PropKind::Barrel)]) {
-            DrawModelEx(propModels_[static_cast<size_t>(PropKind::Barrel)],
-                        Vector3{ -9.2f, 0.0f, -5.2f }, Vector3{ 0, 1, 0 }, 20.0f, Vector3{ 0.9f, 0.9f, 0.9f }, WHITE);
-            DrawModelEx(propModels_[static_cast<size_t>(PropKind::Barrel)],
-                        Vector3{ 9.0f, 0.0f, -5.5f }, Vector3{ 0, 1, 0 }, -15.0f, Vector3{ 0.9f, 0.9f, 0.9f }, WHITE);
+        if (propLoaded_[static_cast<size_t>(PropKind::Chest)]) {
+            DrawModelEx(propModels_[static_cast<size_t>(PropKind::Chest)],
+                        Vector3{ -8.2f, 0.12f, -1.4f }, Vector3{ 0, 1, 0 }, 70.0f, Vector3{ 0.85f, 0.85f, 0.85f }, WHITE);
         }
         if (propLoaded_[static_cast<size_t>(PropKind::Crates)]) {
             DrawModelEx(propModels_[static_cast<size_t>(PropKind::Crates)],
-                        Vector3{ -8.5f, 0.0f, -6.5f }, Vector3{ 0, 1, 0 }, 12.0f, Vector3{ 0.85f, 0.85f, 0.85f }, WHITE);
+                        Vector3{ -8.6f, 0.12f, -4.5f }, Vector3{ 0, 1, 0 }, 15.0f, Vector3{ 0.90f, 0.90f, 0.90f }, WHITE);
         }
+        if (propLoaded_[static_cast<size_t>(PropKind::Barrel)]) {
+            DrawModelEx(propModels_[static_cast<size_t>(PropKind::Barrel)],
+                        Vector3{ -7.8f, 0.12f, -5.2f }, Vector3{ 0, 1, 0 }, 20.0f, Vector3{ 0.90f, 0.90f, 0.90f }, WHITE);
+            DrawModelEx(propModels_[static_cast<size_t>(PropKind::Barrel)],
+                        Vector3{  8.6f, 0.15f, -4.6f }, Vector3{ 0, 1, 0 }, -15.0f, Vector3{ 0.90f, 0.90f, 0.90f }, WHITE);
+        }
+
+        // Estação Leste: Forja Arcana + Cristais roxos brilhantes
+        if (propLoaded_[static_cast<size_t>(PropKind::TableForge)]) {
+            DrawModelEx(propModels_[static_cast<size_t>(PropKind::TableForge)],
+                        Vector3{ 6.0f, 0.16f, -3.0f }, Vector3{ 0, 1, 0 }, 180.0f, Vector3{ 1.0f, 1.0f, 1.0f }, WHITE);
+        }
+        DrawCylinder(Vector3{ 9.2f, 0.2f, -1.6f }, 0.42f, 0.05f, 1.65f, 6, Color{ 195, 95, 255, 255 });
+        DrawCylinder(Vector3{ 8.7f, 0.2f, -1.1f }, 0.28f, 0.04f, 1.15f, 6, Color{ 215, 130, 255, 255 });
+        DrawCylinder(Vector3{ 4.9f, 0.2f, -4.8f }, 0.34f, 0.04f, 1.35f, 6, Color{ 185, 85, 245, 255 });
+
+        // Estação Sul-Oeste: Alquimia + frascos verdes
+        if (propLoaded_[static_cast<size_t>(PropKind::TableAlchemy)]) {
+            DrawModelEx(propModels_[static_cast<size_t>(PropKind::TableAlchemy)],
+                        Vector3{ -6.0f, 0.0f, 4.5f }, Vector3{ 0, 1, 0 }, 90.0f, Vector3{ 1.08f, 1.08f, 1.08f }, WHITE);
+        }
+        DrawSphere(Vector3{ -5.8f, 1.12f, 4.3f }, 0.14f, Color{ 90, 245, 130, 255 });
+        DrawSphere(Vector3{ -6.2f, 1.10f, 4.7f }, 0.11f, Color{ 110, 225, 255, 255 });
+
+        // Estação Sul-Leste: Boneco de Treino 3D
+        if (playerRigs_[static_cast<size_t>(RigKind::SkeletonWarrior)].loaded) {
+            DrawModelEx(playerRigs_[static_cast<size_t>(RigKind::SkeletonWarrior)].model,
+                        Vector3{ 6.0f, 0.0f, 4.5f }, Vector3{ 0, 1, 0 }, -135.0f, Vector3{ 0.90f, 0.90f, 0.90f }, Color{ 235, 190, 145, 255 });
+        }
+
+        // Estandartes azuis ladeando o Terraço Norte do Portal
         if (propLoaded_[static_cast<size_t>(PropKind::Banner)]) {
             DrawModelEx(propModels_[static_cast<size_t>(PropKind::Banner)],
-                        Vector3{ -3.8f, 0.0f, -9.2f }, Vector3{ 0, 1, 0 }, 0.0f, Vector3{ 0.85f, 0.85f, 0.85f }, WHITE);
+                        Vector3{ -4.2f, 1.2f, -10.2f }, Vector3{ 0, 1, 0 }, 0.0f, Vector3{ 0.95f, 0.95f, 0.95f }, WHITE);
             DrawModelEx(propModels_[static_cast<size_t>(PropKind::Banner)],
-                        Vector3{  3.8f, 0.0f, -9.2f }, Vector3{ 0, 1, 0 }, 0.0f, Vector3{ 0.85f, 0.85f, 0.85f }, WHITE);
+                        Vector3{  4.2f, 1.2f, -10.2f }, Vector3{ 0, 1, 0 }, 0.0f, Vector3{ 0.95f, 0.95f, 0.95f }, WHITE);
         }
-        // Natureza estilizada nas bordas do Hub
+
+        // Pinheiros e rochas na borda da ilha + nas 2 ilhotas satélites SW/SE
         if (propLoaded_[static_cast<size_t>(PropKind::Tree1)]) {
-            DrawModelEx(propModels_[static_cast<size_t>(PropKind::Tree1)], Vector3{ -11.5f, 0.0f, -9.5f }, Vector3{ 0, 1, 0 }, 25.0f, Vector3{ 1.1f, 1.1f, 1.1f }, WHITE);
-            DrawModelEx(propModels_[static_cast<size_t>(PropKind::Tree1)], Vector3{  11.5f, 0.0f, -9.0f }, Vector3{ 0, 1, 0 }, 110.0f, Vector3{ 1.0f, 1.0f, 1.0f }, WHITE);
+            DrawModelEx(propModels_[static_cast<size_t>(PropKind::Tree1)], Vector3{ -9.8f, 0.0f, -8.5f }, Vector3{ 0, 1, 0 }, 25.0f, Vector3{ 1.15f, 1.15f, 1.15f }, WHITE);
+            DrawModelEx(propModels_[static_cast<size_t>(PropKind::Tree1)], Vector3{  9.8f, 0.0f, -8.2f }, Vector3{ 0, 1, 0 }, 110.0f, Vector3{ 1.10f, 1.10f, 1.10f }, WHITE);
+            DrawModelEx(propModels_[static_cast<size_t>(PropKind::Tree1)], Vector3{ -16.8f, 0.0f, 10.6f }, Vector3{ 0, 1, 0 }, 40.0f, Vector3{ 0.95f, 0.95f, 0.95f }, WHITE);
+            DrawModelEx(propModels_[static_cast<size_t>(PropKind::Tree1)], Vector3{  16.8f, 0.0f, 10.6f }, Vector3{ 0, 1, 0 }, -35.0f, Vector3{ 0.95f, 0.95f, 0.95f }, WHITE);
         }
         if (propLoaded_[static_cast<size_t>(PropKind::Tree2)]) {
-            DrawModelEx(propModels_[static_cast<size_t>(PropKind::Tree2)], Vector3{ -11.2f, 0.0f, 9.2f }, Vector3{ 0, 1, 0 }, 60.0f, Vector3{ 1.0f, 1.0f, 1.0f }, WHITE);
-            DrawModelEx(propModels_[static_cast<size_t>(PropKind::Tree2)], Vector3{  11.0f, 0.0f, 8.8f }, Vector3{ 0, 1, 0 }, -40.0f, Vector3{ 1.05f, 1.05f, 1.05f }, WHITE);
+            DrawModelEx(propModels_[static_cast<size_t>(PropKind::Tree2)], Vector3{ -10.6f, 0.0f, -6.2f }, Vector3{ 0, 1, 0 }, 60.0f, Vector3{ 1.0f, 1.0f, 1.0f }, WHITE);
         }
         if (propLoaded_[static_cast<size_t>(PropKind::Rock1)]) {
-            DrawModelEx(propModels_[static_cast<size_t>(PropKind::Rock1)], Vector3{ -10.5f, 0.0f, -7.8f }, Vector3{ 0, 1, 0 }, 15.0f, Vector3{ 1.2f, 1.2f, 1.2f }, WHITE);
-            DrawModelEx(propModels_[static_cast<size_t>(PropKind::Rock1)], Vector3{  10.8f, 0.0f,  6.5f }, Vector3{ 0, 1, 0 }, 85.0f, Vector3{ 1.0f, 1.0f, 1.0f }, WHITE);
+            DrawModelEx(propModels_[static_cast<size_t>(PropKind::Rock1)], Vector3{ -5.6f, 1.2f, -11.2f }, Vector3{ 0, 1, 0 }, 15.0f, Vector3{ 1.15f, 1.15f, 1.15f }, WHITE);
+            DrawModelEx(propModels_[static_cast<size_t>(PropKind::Rock1)], Vector3{  5.6f, 1.2f, -11.2f }, Vector3{ 0, 1, 0 }, 85.0f, Vector3{ 1.10f, 1.10f, 1.10f }, WHITE);
+            DrawModelEx(propModels_[static_cast<size_t>(PropKind::Rock1)], Vector3{ -9.5f, 0.0f,   8.8f }, Vector3{ 0, 1, 0 }, 45.0f, Vector3{ 1.10f, 1.10f, 1.10f }, WHITE);
         }
         if (propLoaded_[static_cast<size_t>(PropKind::Bush)]) {
-            DrawModelEx(propModels_[static_cast<size_t>(PropKind::Bush)], Vector3{ -9.8f, 0.0f,  8.2f }, Vector3{ 0, 1, 0 }, 0.0f, Vector3{ 1.1f, 1.1f, 1.1f }, WHITE);
-            DrawModelEx(propModels_[static_cast<size_t>(PropKind::Bush)], Vector3{  9.6f, 0.0f, -7.6f }, Vector3{ 0, 1, 0 }, 45.0f, Vector3{ 1.0f, 1.0f, 1.0f }, WHITE);
+            DrawModelEx(propModels_[static_cast<size_t>(PropKind::Bush)], Vector3{ -3.4f, 0.0f, -6.4f }, Vector3{ 0, 1, 0 }, 0.0f, Vector3{ 1.0f, 1.0f, 1.0f }, WHITE);
+            DrawModelEx(propModels_[static_cast<size_t>(PropKind::Bush)], Vector3{  3.4f, 0.0f, -6.4f }, Vector3{ 0, 1, 0 }, 45.0f, Vector3{ 1.0f, 1.0f, 1.0f }, WHITE);
+            DrawModelEx(propModels_[static_cast<size_t>(PropKind::Bush)], Vector3{  8.6f, 0.0f,  7.6f }, Vector3{ 0, 1, 0 }, 20.0f, Vector3{ 1.1f, 1.1f, 1.1f }, WHITE);
         }
     } else {
         // Natureza nas bordas da ilha principal durante contratos
@@ -918,6 +952,29 @@ void Renderer::DrawScene(const World& world, const Player& player, const MagicSy
         Color c = pt.color;
         c.a = static_cast<unsigned char>(240.0f * t);
         DrawSphere(pt.position, pt.radius * t, c);
+    }
+
+    // Orbe Solar Dourado no cume da Torre Solar (conforme arte conceitual!)
+    if (!isHub && game.activeContract == ContractId::SolarTower) {
+        float bob = std::sin(time * 2.2f) * 0.25f;
+        Vector3 sunPos{ 0.0f, 10.6f + bob, 0.0f };
+        DrawSphere(sunPos, 1.35f, Color{ 255, 222, 95, 255 });
+        DrawSphereWires(sunPos, 1.85f, 8, 8, Color{ 255, 185, 55, 190 });
+    }
+
+    // Cristais bioluminescentes gigantes e círculos de runas no Abismo Arcano (conforme arte conceitual!)
+    if (!isHub && game.activeContract == ContractId::ArcaneAbyss) {
+        float pulse = 0.20f * std::sin(time * 2.5f);
+        // Círculo rúnico brilhante no Santuário Norte e na Ilha Central
+        DrawCylinderWires(Vector3{ 0.0f, 1.55f, -108.0f }, 8.5f, 8.5f, 0.12f, 28, Color{ 95, 235, 255, 210 });
+        DrawCylinderWires(Vector3{ 0.0f, 1.55f, -108.0f }, 5.2f, 5.2f, 0.12f, 20, Color{ 195, 95, 255, 210 });
+        DrawCylinderWires(Vector3{ 0.0f, 0.55f,   -6.0f }, 4.6f, 4.6f, 0.10f, 24, Color{ 95, 235, 255, 185 });
+        // Cristais gigantes ciano & roxo no Santuário Norte
+        DrawCylinder(Vector3{ -10.5f, 2.2f + pulse, -112.0f }, 1.1f, 0.08f, 4.8f, 6, Color{ 85, 235, 255, 235 });
+        DrawCylinder(Vector3{  10.5f, 2.2f - pulse, -112.0f }, 1.1f, 0.08f, 4.8f, 6, Color{ 205, 95, 255, 235 });
+        // Cristais nas Ilhas do Tesouro NW / NE
+        DrawCylinder(Vector3{ -108.0f, 3.0f, -110.0f }, 1.2f, 0.08f, 4.6f, 6, Color{ 85, 235, 255, 235 });
+        DrawCylinder(Vector3{  108.0f, 3.0f, -110.0f }, 1.2f, 0.08f, 4.6f, 6, Color{ 205, 95, 255, 235 });
     }
 
     // Nuvens low-poly flutuantes ao redor e abaixo das ilhas (ultra leves)
