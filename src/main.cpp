@@ -467,7 +467,11 @@ int main() {
         netSendTimer += dt;
         if (net.IsConnected() && netSendTimer >= 0.05f) {
             netSendTimer = 0.0f;
-            net.SendLocalState(player.position, player.yaw, player.pitch, player.activeClass, isHub, renderer.GetLocalAnimState());
+            float localPower = static_cast<float>(game.save.damageLevel) * 1.0f
+                             + static_cast<float>(game.save.hpLevel) * 0.5f
+                             + static_cast<float>(game.save.manaLevel) * 0.4f
+                             + (game.save.equippedGrimoireId >= 0 ? 2.0f : 0.0f);
+            net.SendLocalState(player.position, player.yaw, player.pitch, player.activeClass, isHub, renderer.GetLocalAnimState(), localPower);
             if (net.GetRole() == NetRole::Host && game.phase == RunPhase::Playing) {
                 static float worldSyncTimer = 0.0f;
                 worldSyncTimer += dt;
@@ -1119,6 +1123,12 @@ int main() {
                              game.bagGold, static_cast<int>(game.backpack.items.size()), game.save.bankGold)
                 : TextFormat("Saque perdido: %d ouro  |  %d itens  |  Banco: %d",
                              game.bagGold, static_cast<int>(game.backpack.items.size()), game.save.bankGold);
+            int mins = static_cast<int>(game.runElapsedTime) / 60;
+            int secs = static_cast<int>(game.runElapsedTime) % 60;
+            const char* statsLine = TextFormat("Tempo: %02d:%02d  |  Abates: %d  |  Dano: %.0f  |  Poder da Run: %.1f (HP x%.2f)",
+                                               mins, secs, game.enemiesDefeated, game.totalDamageDealt, game.activeWorldPower, game.enemyHpScale);
+            float stw = ui.MeasureTextSmooth(statsLine, 15.0f * s);
+            ui.DrawTextSmooth(statsLine, sw * 0.5f - stw * 0.5f, sh * 0.5f - 6.0f * s, 15.0f * s, Color{ 175, 220, 255, 255 });
             float swText = ui.MeasureTextSmooth(summary, 22.0f * s);
             ui.DrawTextSmooth(summary, sw * 0.5f - swText * 0.5f, sh * 0.5f - 28.0f * s, 22.0f * s, WHITE);
 

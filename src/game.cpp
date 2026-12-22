@@ -192,12 +192,29 @@ void ExtractionState::SpawnEnemy(EnemyKind kind, const Vector3& a, const Vector3
             break;
     }
 
+    e.hp *= enemyHpScale;
+    e.maxHp = e.hp;
+    e.rewardGold = static_cast<int>(e.rewardGold * enemyGoldScale);
     enemies.push_back(e);
 }
 
-void ExtractionState::ResetRun(bool goToPlaying, ContractId contract) {
+void ExtractionState::ResetRun(bool goToPlaying, ContractId contract, float worldPower, int playerCount) {
     activeContract = contract;
     phase = goToPlaying ? RunPhase::Playing : RunPhase::Hub;
+
+    // Escalonamento dinâmico baseado no Power Score (Solo + Multiplayer)
+    float localPower = static_cast<float>(save.damageLevel) * 1.0f
+                     + static_cast<float>(save.hpLevel) * 0.5f
+                     + static_cast<float>(save.manaLevel) * 0.4f
+                     + (save.equippedGrimoireId >= 0 ? 2.0f : 0.0f);
+    activeWorldPower = (worldPower >= 0.0f) ? worldPower : localPower;
+    int safePlayers = (playerCount < 1) ? 1 : playerCount;
+    float contractMult = (contract == ContractId::ArcaneAbyss) ? 1.75f
+                       : (contract == ContractId::SolarTower ? 1.35f : 1.0f);
+    float playerCountMult = 1.0f + static_cast<float>(safePlayers - 1) * 0.25f;
+    enemyHpScale   = contractMult * playerCountMult * (1.0f + std::pow(activeWorldPower, 0.78f) * 0.14f);
+    enemyDmgScale  = contractMult * (1.0f + std::pow(activeWorldPower, 0.55f) * 0.08f);
+    enemyGoldScale = (1.0f + activeWorldPower * 0.06f) * (1.0f + static_cast<float>(safePlayers - 1) * 0.15f);
     vaults.clear();
     enemies.clear();
     enemyProjectiles.clear();
@@ -394,6 +411,22 @@ void ExtractionState::Update(Player& player, const World& world, MagicSystem& ma
     activeVaultProgress = 0.0f;
     for (int i = 0; i < static_cast<int>(vaults.size()); ++i) {
         auto& v = vaults[i];
+        // Colisão sólida XZ com o baú 3D para o jogador não atravessar
+        float vHalf = v.isMain ? 0.85f : 0.62f;
+        if (std::fabs(player.position.y - (v.position.y - 0.35f)) < 1.35f) {
+            float dx = player.position.x - v.position.x;
+            float dz = player.position.z - v.position.z;
+            float minDist = vHalf + Player::kRadius;
+            if (std::fabs(dx) < minDist && std::fabs(dz) < minDist) {
+                float overlapX = minDist - std::fabs(dx);
+                float overlapZ = minDist - std::fabs(dz);
+                if (overlapX < overlapZ) {
+                    player.position.x += (dx >= 0.0f ? overlapX : -overlapX);
+                } else {
+                    player.position.z += (dz >= 0.0f ? overlapZ : -overlapZ);
+                }
+            }
+        }
         float dist = Vector3Distance(player.position, v.position);
         if (dist <= 3.6f) {
             if (v.opened) {
@@ -571,7 +604,7 @@ void ExtractionState::Update(Player& player, const World& world, MagicSystem& ma
                 Vector3 shotDir = Vector3Normalize(Vector3Subtract(targetPos, spawnPos));
                 if (e.kind == EnemyKind::Scout) {
                     e.attackCooldown = std::max(0.7f, 1.25f - alarmLevel * 0.12f);
-                    enemyProjectiles.push_back({ spawnPos, Vector3Scale(shotDir, 19.5f), 0.18f, 9.0f, 2.8f, { 255, 165, 55, 255 } });
+                    enemyProjectiles.push_back({ spawnPos, Vector3Scale(shotDir, 19.5f), 0.18f, 9.0f * enemyDmgScale, 2.8f, { 255, 165, 55, 255 } });
                 } else if (e.kind == EnemyKind::Brute || e.kind == EnemyKind::Boss) {
                     const bool bossPhase2 = (e.kind == EnemyKind::Boss && e.hp < e.maxHp * 0.5f);
                     e.attackCooldown = bossPhase2 ? 1.35f : std::max(1.8f, 2.6f - alarmLevel * 0.2f);
@@ -582,11 +615,12 @@ void ExtractionState::Update(Player& player, const World& world, MagicSystem& ma
                         float sn = std::sin(a);
                         Vector3 spread{ shotDir.x * cs - shotDir.z * sn, shotDir.y, shotDir.x * sn + shotDir.z * cs };
                         Color orbCol = (e.kind == EnemyKind::Boss) ? Color{ 255, 200, 65, 255 } : Color{ 215, 40, 120, 255 };
-                        enemyProjectiles.push_back({ spawnPos, Vector3Scale(spread, 14.5f), 0.30f, e.kind == EnemyKind::Boss ? 18.0f : 16.0f, 3.2f, orbCol });
+                        float baseD = (e.kind == EnemyKind::Boss) ? 18.0f : 16.0f;
+                        enemyProjectiles.push_back({ spawnPos, Vector3Scale(spread, 14.5f), 0.30f, baseD * enemyDmgScale, 3.2f, orbCol });
                     }
                 } else {
                     e.attackCooldown = std::max(1.1f, 1.9f - alarmLevel * 0.2f);
-                    enemyProjectiles.push_back({ spawnPos, Vector3Scale(shotDir, 15.5f), 0.24f, 12.0f + alarmLevel * 2.0f, 3.2f, { 255, 58, 88, 255 } });
+                    enemyProjectiles.push_back({ spawnPos, Vector3Scale(shotDir, 15.5f), 0.24f, (12.0f + alarmLevel * 2.0f) * enemyDmgScale, 3.2f, { 255, 58, 88, 255 } });
                 }
             }
         } else if (e.grounded) {

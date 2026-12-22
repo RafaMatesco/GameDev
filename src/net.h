@@ -20,6 +20,7 @@ struct RemotePlayer {
     float pitch = 0.0f;
     ClassType activeClass = ClassType::FireMage;
     uint8_t animState = 0;
+    float powerScore = 0.0f;
     bool isHub = true;
     uint32_t partyId = 0;
     char clanTag[8]{};
@@ -34,6 +35,7 @@ struct RemoteSpellEvent {
     Vector3 dir{};
     ClassType activeClass = ClassType::FireMage;
     uint8_t animState = 0;
+    float powerScore = 0.0f;
     bool isHub = true;
 };
 
@@ -70,7 +72,8 @@ public:
     void Disconnect();
 
     void Update(float dt);
-    void SendLocalState(const Vector3& pos, float yaw, float pitch, ClassType activeClass, bool isHub, uint8_t animState = 0);
+    void SendLocalState(const Vector3& pos, float yaw, float pitch, ClassType activeClass, bool isHub, uint8_t animState = 0, float powerScore = 0.0f);
+    void GetRunScaling(float localPower, float& outAvgPower, int& outPlayerCount) const;
     void SendSpellCast(uint8_t spellKind, const Vector3& origin, const Vector3& dir, ClassType activeClass, bool isHub);
     void SendPvPHit(uint32_t targetId, float damage);
     void SendPing(const Vector3& pos, bool isHub);

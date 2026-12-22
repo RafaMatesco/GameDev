@@ -481,6 +481,13 @@ void Renderer::DrawScene(const World& world, const Player& player, const MagicSy
             Vector3 sc{ block.size.x * 0.55f, block.size.y * 0.25f, block.size.z * 0.55f };
             DrawModelEx(pil, Vector3{ block.center.x, baseY, block.center.z },
                         Vector3{ 0.0f, 1.0f, 0.0f }, 0.0f, sc, WHITE);
+        } else if (block.kind == BlockKind::Vault) {
+            // Não desenha cubo amarelo placeholder (já renderizamos o baú 3D KayKit no local)
+            continue;
+        } else if (isHub && block.kind == BlockKind::Solid && block.size.y < 2.2f &&
+                   (std::fabs(block.center.x) > 4.5f && std::fabs(block.center.x) < 7.5f)) {
+            // Estações do Hub (Forja, Alquimia, Boneco) usam modelos 3D em vez de cubos coloridos
+            continue;
         } else {
             DrawCubeV(block.center, block.size, block.color);
             if (block.kind == BlockKind::Solid && block.size.y >= 3.0f) {
@@ -491,19 +498,23 @@ void Renderer::DrawScene(const World& world, const Player& player, const MagicSy
         }
     }
 
-    // Decoração 3D do Esconderijo (Hub)
+    // Decoração 3D do Esconderijo (Hub) alinhada exatamente aos colisores das estações
     if (isHub) {
         if (propLoaded_[static_cast<size_t>(PropKind::ChestGold)]) {
             DrawModelEx(propModels_[static_cast<size_t>(PropKind::ChestGold)],
-                        Vector3{ -6.0f, 1.10f, -3.0f }, Vector3{ 0, 1, 0 }, 35.0f, Vector3{ 0.9f, 0.9f, 0.9f }, WHITE);
+                        Vector3{ -6.0f, 0.0f, -3.0f }, Vector3{ 0, 1, 0 }, 35.0f, Vector3{ 1.15f, 1.15f, 1.15f }, WHITE);
         }
         if (propLoaded_[static_cast<size_t>(PropKind::TableForge)]) {
             DrawModelEx(propModels_[static_cast<size_t>(PropKind::TableForge)],
-                        Vector3{ 6.0f, 0.0f, -1.2f }, Vector3{ 0, 1, 0 }, 180.0f, Vector3{ 0.85f, 0.85f, 0.85f }, WHITE);
+                        Vector3{ 6.0f, 0.0f, -3.0f }, Vector3{ 0, 1, 0 }, 180.0f, Vector3{ 0.95f, 0.95f, 0.95f }, WHITE);
         }
         if (propLoaded_[static_cast<size_t>(PropKind::TableAlchemy)]) {
             DrawModelEx(propModels_[static_cast<size_t>(PropKind::TableAlchemy)],
-                        Vector3{ -8.8f, 0.0f, 2.2f }, Vector3{ 0, 1, 0 }, 90.0f, Vector3{ 0.95f, 0.95f, 0.95f }, WHITE);
+                        Vector3{ -6.0f, 0.0f, 4.5f }, Vector3{ 0, 1, 0 }, 90.0f, Vector3{ 1.05f, 1.05f, 1.05f }, WHITE);
+        }
+        if (playerRigs_[static_cast<size_t>(RigKind::SkeletonWarrior)].loaded) {
+            DrawModelEx(playerRigs_[static_cast<size_t>(RigKind::SkeletonWarrior)].model,
+                        Vector3{ 6.0f, 0.0f, 4.5f }, Vector3{ 0, 1, 0 }, -135.0f, Vector3{ 0.88f, 0.88f, 0.88f }, Color{ 235, 190, 145, 255 });
         }
         if (propLoaded_[static_cast<size_t>(PropKind::Barrel)]) {
             DrawModelEx(propModels_[static_cast<size_t>(PropKind::Barrel)],
@@ -558,16 +569,31 @@ void Renderer::DrawScene(const World& world, const Player& player, const MagicSy
         }
     }
 
-    // Cofres 3D KayKit (com fallback procedural e Distance Culling)
+    // Cofres 3D KayKit com animação de abertura (bounce + brilho) e Distance Culling
     for (const auto& v : game.vaults) {
         if (Vector3Distance(v.position, camera.position) > kEntityCullDist) continue;
         PropKind ck = v.isMain ? PropKind::ChestGold : PropKind::Chest;
         if (propLoaded_[static_cast<size_t>(ck)]) {
-            float sc = v.isMain ? 1.15f : 0.82f;
-            Color tint = v.opened ? Color{ 130, 135, 145, 255 } : WHITE;
+            float baseSc = v.isMain ? 1.15f : 0.82f;
+            float scX = baseSc, scY = baseSc, scZ = baseSc;
+            if (!v.opened && v.openProgress > 0.0f) {
+                float pulse = std::sin(time * 28.0f) * 0.06f * v.openProgress;
+                scX += pulse;
+                scY += 0.14f * v.openProgress - pulse;
+                scZ += pulse;
+            } else if (v.opened) {
+                scY *= 0.92f;
+            }
+            Color tint = v.opened ? Color{ 145, 150, 162, 255 } : WHITE;
             Vector3 cPos{ v.position.x, v.position.y - 0.35f, v.position.z };
             DrawModelEx(propModels_[static_cast<size_t>(ck)], cPos,
-                        Vector3{ 0.0f, 1.0f, 0.0f }, 0.0f, Vector3{ sc, sc, sc }, tint);
+                        Vector3{ 0.0f, 1.0f, 0.0f }, 0.0f, Vector3{ scX, scY, scZ }, tint);
+            if (!v.opened) {
+                float glowH = 0.25f + std::sin(time * 3.0f) * 0.08f;
+                DrawCylinderWires(Vector3{ cPos.x, cPos.y + 0.05f, cPos.z },
+                                  baseSc * 0.95f, baseSc * 0.95f, glowH, 16,
+                                  v.isMain ? Color{ 255, 215, 75, 180 } : Color{ 165, 225, 255, 130 });
+            }
             continue;
         }
         float s = v.isMain ? 1.45f : 0.95f;
@@ -893,9 +919,6 @@ void Renderer::DrawScene(const World& world, const Player& player, const MagicSy
         c.a = static_cast<unsigned char>(240.0f * t);
         DrawSphere(pt.position, pt.radius * t, c);
     }
-
-    // Grade sutil no chão para referência espacial (fora do shader)
-    DrawGrid(20, 2.0f);
 
     // Nuvens low-poly flutuantes ao redor e abaixo das ilhas (ultra leves)
     for (int ci = 0; ci < 12; ++ci) {

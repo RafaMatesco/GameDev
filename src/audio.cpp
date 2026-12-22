@@ -86,6 +86,17 @@ void SoundSystem::Init() {
     uiClose_     = LoadSfxOrFallback("assets/sfx/ui_close.ogg",   0.42f, MakeToneSound(520.0f, 300.0f,  0.085f, 0.16f));
     footstep_    = MakeToneSound(140.0f,  85.0f,  0.055f, 0.09f, 0.45f);
     ambientPad_  = MakeToneSound(174.0f, 174.0f,  2.200f, 0.035f, 0.15f);
+
+    // Trilha sonora opcional (assets/music/explore.ogg)
+    const std::string bgmPath = ResolveSfxPath("assets/music/explore.ogg");
+    if (!bgmPath.empty()) {
+        bgm_ = LoadMusicStream(bgmPath.c_str());
+        bgmLoaded_ = (bgm_.frameCount > 0);
+        if (bgmLoaded_) {
+            SetMusicVolume(bgm_, 0.25f);
+            PlayMusicStream(bgm_);
+        }
+    }
     ready_ = true;
 }
 
@@ -108,6 +119,11 @@ void SoundSystem::Shutdown() {
     UnloadSound(uiError_);
     UnloadSound(uiOpen_);
     UnloadSound(uiClose_);
+    if (bgmLoaded_) {
+        StopMusicStream(bgm_);
+        UnloadMusicStream(bgm_);
+        bgmLoaded_ = false;
+    }
     CloseAudioDevice();
     ready_ = false;
 }
@@ -203,7 +219,10 @@ void SoundSystem::PlayFootstep() {
 }
 
 void SoundSystem::UpdateAmbient(bool moving, bool grounded, float dt) {
-    // Som ambiente contínuo (ambientPad_) e passos procedurais desativados
+    // Atualiza trilha sonora opcional (assets/music/explore.ogg) se presente
+    if (ready_ && bgmLoaded_) {
+        UpdateMusicStream(bgm_);
+    }
     (void)moving;
     (void)grounded;
     (void)dt;

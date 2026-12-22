@@ -35,6 +35,7 @@ struct PacketPlayerState {
     float yaw = 0.0f, pitch = 0.0f;
     uint8_t classType = 0;
     uint8_t animState = 0;
+    float powerScore = 0.0f;
     uint8_t isHub = 1;
     uint32_t partyId = 0;
     char clanTag[8]{};
@@ -222,7 +223,7 @@ std::vector<RemoteHitEvent> NetManager::ConsumeHitEvents() {
     return out;
 }
 
-void NetManager::SendLocalState(const Vector3& pos, float yaw, float pitch, ClassType activeClass, bool isHub, uint8_t animState) {
+void NetManager::SendLocalState(const Vector3& pos, float yaw, float pitch, ClassType activeClass, bool isHub, uint8_t animState, float powerScore) {
     if (!host_ || role_ == NetRole::Offline) return;
 
     PacketPlayerState pkt{};
@@ -231,6 +232,7 @@ void NetManager::SendLocalState(const Vector3& pos, float yaw, float pitch, Clas
     pkt.yaw = yaw; pkt.pitch = pitch;
     pkt.classType = static_cast<uint8_t>(activeClass);
     pkt.animState = animState;
+    pkt.powerScore = powerScore;
     pkt.isHub = isHub ? 1 : 0;
     pkt.partyId = localPartyId_;
     std::snprintf(pkt.clanTag, sizeof(pkt.clanTag), "%s", localClanTag_);
@@ -282,6 +284,19 @@ void NetManager::SendSpellCast(uint8_t spellKind, const Vector3& origin, const V
     } else if (peer_) {
         enet_peer_send(static_cast<ENetPeer*>(peer_), 0, ep);
     }
+}
+
+void NetManager::GetRunScaling(float localPower, float& outAvgPower, int& outPlayerCount) const {
+    float sum = localPower;
+    int count = 1;
+    for (const auto& [id, rp] : remotePlayers_) {
+        if (!rp.isHub) {
+            sum += rp.powerScore;
+            ++count;
+        }
+    }
+    outPlayerCount = count;
+    outAvgPower = sum / static_cast<float>(count);
 }
 
 void NetManager::SendPing(const Vector3& pos, bool isHub) {
@@ -403,6 +418,7 @@ void NetManager::Update(float dt) {
                             rp.pitch = pkt.pitch;
                             rp.activeClass = static_cast<ClassType>(pkt.classType);
                             rp.animState = pkt.animState;
+                            rp.powerScore = pkt.powerScore;
                             rp.isHub = (pkt.isHub != 0);
                             rp.partyId = pkt.partyId;
                             std::snprintf(rp.clanTag, sizeof(rp.clanTag), "%s", pkt.clanTag);

@@ -49,4 +49,6 @@ private:
     Sound uiOpen_{};
     Sound uiClose_{};
     double lastHoverTime_ = 0.0;
+    Music bgm_{};
+    bool bgmLoaded_ = false;
 };

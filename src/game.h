@@ -119,6 +119,10 @@ struct ExtractionState {
     float eclipseTimer = 0.0f;
     float runElapsedTime = 0.0f;
     float totalDamageDealt = 0.0f;
+    float enemyHpScale = 1.0f;
+    float enemyDmgScale = 1.0f;
+    float enemyGoldScale = 1.0f;
+    float activeWorldPower = 0.0f;
 
     SaveData save{};
     Inventory backpack{};
@@ -143,7 +147,8 @@ struct ExtractionState {
     const char* statusMessage = "";
     float statusTimer = 0.0f;
 
-    void ResetRun(bool goToPlaying = true, ContractId contract = ContractId::WindRuins);
+    void ResetRun(bool goToPlaying = true, ContractId contract = ContractId::WindRuins,
+                  float worldPower = -1.0f, int playerCount = 1);
     void Update(Player& player, const World& world, MagicSystem& magic, float dt);
     void ShowMessage(const char* msg, float duration = 2.5f);
     void AddKillFeed(const char* msg, Color color = WHITE);
