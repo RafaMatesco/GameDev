@@ -7,7 +7,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 include(FetchContent)
 
-# raylib (backend RHI: gráficos OpenGL 3.3, janela, input, áudio miniaudio)
+# raylib (backend RHI: graficos OpenGL 3.3, janela, input, audio miniaudio)
 set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(BUILD_GAMES OFF CACHE BOOL "" FORCE)
 FetchContent_Declare(
@@ -28,29 +28,24 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(enet)
 
 # ==============================================================================
-# Camada 1: Engine Reutilizável (Dependência estritamente unilateral)
-# Não possui visibilidade de include para src/game/ — impossível acoplar ao jogo!
+# Camada 1: Arcane Engine (repo separado: github.com/RafaMatesco/ArcaneEngine)
+# Se existir um checkout irmao em ../ArcaneEngine ele e usado (dev local);
+# caso contrario e baixado via FetchContent.
+# Override: -DFETCHCONTENT_SOURCE_DIR_ARCANE_ENGINE=<path>
 # ==============================================================================
-add_library(arcane_engine STATIC
-    src/engine/platform/platform_window.cpp
-    src/engine/platform/crash_log.cpp
-    src/engine/input/input_manager.cpp
-    src/engine/servers/asset_manager.cpp
-    src/engine/servers/audio_server.cpp
-    src/engine/servers/rendering_server.cpp
-    src/engine/core/engine_loop.cpp
+if (NOT FETCHCONTENT_SOURCE_DIR_ARCANE_ENGINE AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../ArcaneEngine/CMakeLists.txt")
+    set(FETCHCONTENT_SOURCE_DIR_ARCANE_ENGINE "${CMAKE_CURRENT_SOURCE_DIR}/../ArcaneEngine")
+    message(STATUS "Usando Arcane Engine local: ${FETCHCONTENT_SOURCE_DIR_ARCANE_ENGINE}")
+endif()
+FetchContent_Declare(
+    arcane_engine
+    GIT_REPOSITORY https://github.com/RafaMatesco/ArcaneEngine.git
+    GIT_TAG main
 )
-
-target_include_directories(arcane_engine PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/engine
-)
-
-target_link_libraries(arcane_engine PUBLIC
-    raylib
-)
+FetchContent_MakeAvailable(arcane_engine)
 
 # ==============================================================================
-# Camada 2: Game Layer (Arcane Heist) — Depende unilateralmente de arcane_engine
+# Camada 2: Game Layer (Arcane Heist) - depende unilateralmente de arcane_engine
 # ==============================================================================
 add_executable(${PROJECT_NAME}
     src/game/data/game_catalog.cpp

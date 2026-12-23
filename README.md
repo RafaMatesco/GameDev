@@ -4,6 +4,8 @@
 
 > **Nota para Agentes de IA / Revisores (ex.: Gemini Web):** Este `README.md` documenta integralmente a árvore de código, os contratos entre subsistemas, o ciclo de vida determinístico de 7 fases, os fluxos de dados/eventos, o pipeline de renderização e as invariantes de engenharia do repositório.
 
+> **Repositórios separados:** a engine vive em [RafaMatesco/ArcaneEngine](https://github.com/RafaMatesco/ArcaneEngine) (targets rcane_engine, pasta `engine/` naquele repo). Este repo contém apenas o jogo (`src/game/`) e consome a engine via CMake `FetchContent` (ou checkout local irmão em `../ArcaneEngine`). Onde este README citar `src/engine/`, o caminho real é `engine/` no repo da engine.
+
 ---
 
 ## Sumário
