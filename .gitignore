@@ -10,6 +10,12 @@ CMakeUserPresets.json
 save.dat
 saves/
 *.log
+*.lnk
 KayKit_*/
 assets/KayKit_*/
 assets/kenney_*/
+assets/*\[Standard\]/
+assets/Game-Icon-Pack*/
+assets/Pixel UI*/
+assets/400 Sounds*/
+assets/96 Extra*/

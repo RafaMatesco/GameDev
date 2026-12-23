@@ -7,7 +7,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 include(FetchContent)
 
-# raylib (gráficos, janela, input, áudio)
+# raylib (backend RHI: gráficos OpenGL 3.3, janela, input, áudio miniaudio)
 set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(BUILD_GAMES OFF CACHE BOOL "" FORCE)
 FetchContent_Declare(
@@ -27,28 +27,57 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(enet)
 
+# ==============================================================================
+# Camada 1: Engine Reutilizável (Dependência estritamente unilateral)
+# Não possui visibilidade de include para src/game/ — impossível acoplar ao jogo!
+# ==============================================================================
+add_library(arcane_engine STATIC
+    src/engine/platform/platform_window.cpp
+    src/engine/platform/crash_log.cpp
+    src/engine/input/input_manager.cpp
+    src/engine/servers/asset_manager.cpp
+    src/engine/servers/audio_server.cpp
+    src/engine/servers/rendering_server.cpp
+    src/engine/core/engine_loop.cpp
+)
+
+target_include_directories(arcane_engine PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/engine
+)
+
+target_link_libraries(arcane_engine PUBLIC
+    raylib
+)
+
+# ==============================================================================
+# Camada 2: Game Layer (Arcane Heist) — Depende unilateralmente de arcane_engine
+# ==============================================================================
 add_executable(${PROJECT_NAME}
-    src/main.cpp
-    src/world.cpp
-    src/player.cpp
-    src/camera.cpp
-    src/renderer.cpp
-    src/magic.cpp
-    src/game.cpp
-    src/save.cpp
-    src/inventory.cpp
-    src/inventory_ui.cpp
-    src/net.cpp
-    src/audio.cpp
-    src/ui.cpp
-    src/crash_log.cpp
+    src/game/data/game_catalog.cpp
+    src/game/data/inventory.cpp
+    src/game/data/save.cpp
+    src/game/audio/game_audio.cpp
+    src/game/world/world.cpp
+    src/game/world/camera.cpp
+    src/game/systems/player.cpp
+    src/game/systems/magic.cpp
+    src/game/systems/extraction_state.cpp
+    src/game/net/net.cpp
+    src/game/rendering/game_scene_view.cpp
+    src/game/ui/ui_manager.cpp
+    src/game/ui/inventory_ui.cpp
+    src/game/ui/hud_and_menus.cpp
+    src/game/app/arcane_heist_app.cpp
+    src/game/app/main.cpp
 )
 
 target_include_directories(${PROJECT_NAME} PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
     ${enet_SOURCE_DIR}/include
 )
 
 target_link_libraries(${PROJECT_NAME} PRIVATE
+    arcane_engine
     raylib
     enet
 )
