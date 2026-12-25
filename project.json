@@ -1,0 +1,11 @@
+{
+  "name": "Grimor Heist",
+  "initialScene": "vespera_district_01",
+  "window": {
+    "width": 1280,
+    "height": 720,
+    "title": "Grimor Heist — Vespera (Marco 1)",
+    "fullscreen": false
+  },
+  "dataRoot": "assets/data"
+}

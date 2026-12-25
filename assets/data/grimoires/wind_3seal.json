@@ -1,0 +1,12 @@
+{
+  "id": "grimoire_wind",
+  "displayName": "Grimório da Lâmina de Vendaval",
+  "attribute": "Wind",
+  "seals": 3,
+  "isArcaneStage": false,
+  "soulbound": true,
+  "maxMana": 110.0,
+  "allowsManaSkin": true,
+  "emissiveColor": [75, 245, 175, 255],
+  "pages": ["wind_crescent", "wind_gust_wall", "wind_vortex_trap", "wind_step_boost"]
+}

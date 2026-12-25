@@ -1,0 +1,88 @@
+#pragma once
+
+#include "../data/game_database.h"
+#include "../inventory/inventory_system.h"
+#include "../magic/magic_system.h"
+#include "../ui/game_hud.h"
+#include "../world/vespera_world.h"
+
+#include "engine/core/game_app.h"
+#include "engine/scene/components.h"
+
+#include <filesystem>
+#include <vector>
+
+namespace grimor {
+
+class GrimorHeistApp final : public engine::IGameApp {
+public:
+  explicit GrimorHeistApp(std::filesystem::path gameRoot);
+
+  bool OnInit(engine::EngineContext &ctx) override;
+  void ProcessInput(engine::EngineContext &ctx, float dt) override;
+  void FixedUpdate(engine::EngineContext &ctx, float fixedDt) override;
+  void Update(engine::EngineContext &ctx, float dt) override;
+  void LateUpdate(engine::EngineContext &ctx, float dt, float alpha) override;
+  void Render(engine::EngineContext &ctx, float alpha) override;
+  void RenderOverlay(engine::EngineContext &ctx) override;
+  void OnShutdown(engine::EngineContext &ctx) override;
+
+private:
+  void UpdateCamera(float dt);
+  void HandleInteractions(float dt);
+  void AddChat(const std::string &tag, const std::string &msg, Color col);
+  void AddPopup(const std::string &msg, Color col);
+  bool IsAnyMenuOpen() const {
+    return inventoryOpen_ || grimoireScreenOpen_ || helpOpen_;
+  }
+
+  std::filesystem::path gameRoot_;
+  engine::EngineContext *ctx_ = nullptr;
+  engine::Scene scene_;
+  engine::Entity playerEnt_{};
+  engine::Entity vehicleEnt_{};
+
+  GameDatabase db_;
+  MagicSystem magic_;
+  PlayerMagicState magicState_{};
+  PlayerInventoryState inv_{};
+  VesperaWorld world_;
+  GameHud hud_;
+
+  // Estado do jogador & câmera (1P + 3P com troca de ombro Esq/Dir!)
+  float playerHp_ = 100.0f;
+  float playerMaxHp_ = 100.0f;
+  bool inVehicle_ = false;
+  bool firstPerson_ = false;
+  bool rightShoulder_ = true;
+  float shoulderBlend_ = 1.0f; // +1 = ombro direito, -1 = ombro esquerdo
+  bool aiming_ = false;
+  float camYawDeg_ = 180.0f;
+  float camPitchDeg_ = -12.0f;
+  Camera3D camera_{};
+
+  // Gameplay (Papel, Saturação, Bounty, Rendição)
+  PlayerRole role_ = PlayerRole::Citizen;
+  bool surrendered_ = false;
+  int saturationLevel_ = 0;
+  int bountyCount_ = 0;
+  int activeHotbarSlot_ = 0;
+
+  // Menus
+  bool inventoryOpen_ = false;
+  bool grimoireScreenOpen_ = false;
+  bool helpOpen_ = false;
+  bool vehicleTabCargo_ = false;
+  bool cursorLocked_ = false;
+
+  // Contexto de interação e feedback
+  std::string contextTitle_;
+  std::string contextAction_;
+  std::vector<FloatingRewardPopup> popups_;
+  std::vector<ChatMessage> chat_;
+  std::vector<Vector3> inqPosBuf_;
+  std::vector<float> inqHpBuf_;
+  float elapsedSec_ = 0.0f;
+};
+
+} // namespace grimor
