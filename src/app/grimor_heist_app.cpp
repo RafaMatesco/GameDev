@@ -35,7 +35,8 @@ bool GrimorHeistApp::OnInit(engine::EngineContext &ctx) {
   }
 
   magic_.Init(db_);
-  sfx_.Init(ctx.audio);
+  sfx_.Init(gameRoot_ / "assets", ctx.audio);
+  rigs_.Init(gameRoot_ / "assets", ctx.assets, ctx.renderer);
   magic_.EquipGrimoire(magicState_, 0);
   if (const GrimoireDef *g = magic_.ActiveGrimoire(magicState_)) {
     inv_.equipment.boundGrimoireId = g->id;
@@ -101,6 +102,7 @@ void GrimorHeistApp::ProcessInput(engine::EngineContext &ctx, float) {
       bankOpen_ = false;
       netMenuOpen_ = false;
       helpOpen_ = false;
+      sfx_.PlayUiClose(ctx.audio);
     } else {
       ctx.RequestQuit();
       return;
@@ -113,6 +115,7 @@ void GrimorHeistApp::ProcessInput(engine::EngineContext &ctx, float) {
     runographerOpen_ = false;
     bankOpen_ = false;
     helpOpen_ = false;
+    if (inventoryOpen_) sfx_.PlayUiOpen(ctx.audio); else sfx_.PlayUiClose(ctx.audio);
   }
   if (IsKeyPressed(KEY_B)) {
     grimoireScreenOpen_ = !grimoireScreenOpen_;
@@ -120,6 +123,7 @@ void GrimorHeistApp::ProcessInput(engine::EngineContext &ctx, float) {
     runographerOpen_ = false;
     bankOpen_ = false;
     helpOpen_ = false;
+    if (grimoireScreenOpen_) sfx_.PlayUiOpen(ctx.audio); else sfx_.PlayUiClose(ctx.audio);
   }
   if (IsKeyPressed(KEY_R)) {
     runographerOpen_ = !runographerOpen_;
@@ -127,6 +131,7 @@ void GrimorHeistApp::ProcessInput(engine::EngineContext &ctx, float) {
     grimoireScreenOpen_ = false;
     bankOpen_ = false;
     helpOpen_ = false;
+    if (runographerOpen_) sfx_.PlayUiOpen(ctx.audio); else sfx_.PlayUiClose(ctx.audio);
   }
   if (IsKeyPressed(KEY_N)) {
     netMenuOpen_ = !netMenuOpen_;
@@ -135,6 +140,7 @@ void GrimorHeistApp::ProcessInput(engine::EngineContext &ctx, float) {
     runographerOpen_ = false;
     bankOpen_ = false;
     helpOpen_ = false;
+    if (netMenuOpen_) sfx_.PlayUiOpen(ctx.audio); else sfx_.PlayUiClose(ctx.audio);
   }
   if (IsKeyPressed(KEY_K)) {
     helpOpen_ = !helpOpen_;
@@ -142,6 +148,7 @@ void GrimorHeistApp::ProcessInput(engine::EngineContext &ctx, float) {
     grimoireScreenOpen_ = false;
     runographerOpen_ = false;
     bankOpen_ = false;
+    if (helpOpen_) sfx_.PlayUiOpen(ctx.audio); else sfx_.PlayUiClose(ctx.audio);
   }
 
   const bool wantLock = !IsAnyMenuOpen();
@@ -277,8 +284,13 @@ void GrimorHeistApp::ProcessInput(engine::EngineContext &ctx, float) {
       MagicStepReport rep{};
       if (magic_.CastPlayerSlot(magicState_, activeHotbarSlot_, castOrigin,
                                 aimDir, pt->position, rep)) {
-        if (const GrimoireDef *ag = magic_.ActiveGrimoire(magicState_))
+        castAnimTimer_ = 0.45f;
+        playerYawDeg_ = camYawDeg_;
+        if (const GrimoireDef *ag = magic_.ActiveGrimoire(magicState_)) {
           sfx_.PlayCast(ctx.audio, ag->attribute);
+          lastCastWasSword_ = (ag->attribute == MagicAttribute::AntiMagic ||
+                               ag->attribute == MagicAttribute::Darkness);
+        }
         if (rep.spatialTeleported) {
           pt->position = rep.teleportTarget;
           AddPopup("PORTAL ESPACIAL!", Color{95, 245, 255, 255});
@@ -329,10 +341,25 @@ void GrimorHeistApp::FixedUpdate(engine::EngineContext &ctx, float fixedDt) {
         if (IsKeyDown(KEY_A)) move = Vector3Add(move, right);
       }
       if (Vector3LengthSqr(move) > 1e-4f) {
-        const float baseSpd = (IsKeyDown(KEY_LEFT_SHIFT) ? 9.5f : 6.0f) *
+        sprinting_ = IsKeyDown(KEY_LEFT_SHIFT);
+        const float baseSpd = (sprinting_ ? 9.5f : 6.0f) *
                               magicState_.speedMultiplier;
-        move = Vector3Scale(Vector3Normalize(move), baseSpd);
+        const Vector3 dir = Vector3Normalize(move);
+        move = Vector3Scale(dir, baseSpd);
+        const float targetYaw = aiming_ ? camYawDeg_
+                                        : (std::atan2(dir.x, dir.z) * RAD2DEG);
+        float diff = targetYaw - playerYawDeg_;
+        while (diff > 180.0f) diff -= 360.0f;
+        while (diff < -180.0f) diff += 360.0f;
+        playerYawDeg_ += diff * std::clamp(fixedDt * 14.0f, 0.0f, 1.0f);
+      } else {
+        sprinting_ = false;
+        if (aiming_) {
+          playerYawDeg_ = camYawDeg_;
+        }
       }
+      moveSpeedSq_ = move.x * move.x + move.z * move.z;
+      playerGrounded_ = cc->grounded;
       cc->desiredVelocity.x = move.x;
       cc->desiredVelocity.z = move.z;
       cc->desiredVelocity.y =
@@ -628,6 +655,7 @@ void GrimorHeistApp::HandleInteractions(float dt) {
         if (v.channelProgress >= 1.0f) {
           v.sealed = false;
           v.channelProgress = 0.0f;
+          sfx_.PlayVaultBreak(ctx_->audio);
           AddChat("[ASSALTO]", "Selo do Empório rompido! Pegue os Cilindros!",
                   Color{165, 235, 75, 255});
         }
@@ -643,6 +671,7 @@ void GrimorHeistApp::HandleInteractions(float dt) {
         if (v.channelProgress >= 1.0f) {
           v.channelProgress = 0.0f;
           --v.remainingCanisters;
+          sfx_.PlayExtract(ctx_->audio);
           saturationLevel_ = std::min(5, saturationLevel_ + 1);
           const int mult = 100 + saturationLevel_ * 50;
           const int gain = (1800 * mult) / 100;
@@ -713,6 +742,7 @@ void GrimorHeistApp::HandleInteractions(float dt) {
           }
           AddPopup("+" + std::to_string(payout) + " Éter Purificado",
                    Color{75, 245, 145, 255});
+          sfx_.PlaySell(ctx_->audio);
           SaveProfile();
         }
       }
@@ -723,6 +753,7 @@ void GrimorHeistApp::HandleInteractions(float dt) {
 
 void GrimorHeistApp::Update(engine::EngineContext &ctx, float dt) {
   elapsedSec_ += dt;
+  castAnimTimer_ = std::max(0.0f, castAnimTimer_ - dt);
   eclipseCountdownSec_ = std::max(0.0f, eclipseCountdownSec_ - dt);
   if (eclipseCountdownSec_ <= 0.0f) {
     const int bonus = profile_.TriggerCouncilEclipse(inv_, db_);
@@ -762,14 +793,21 @@ void GrimorHeistApp::Update(engine::EngineContext &ctx, float dt) {
   if (rep.vaultSealDamage > 0.0f && world_.Vault().sealed) {
     world_.Vault().alarmActive = true;
     world_.Vault().sealHp -= rep.vaultSealDamage;
+    sfx_.PlayHit(ctx.audio);
     if (world_.Vault().sealHp <= 0.0f) {
       world_.Vault().sealed = false;
+      sfx_.PlayVaultBreak(ctx.audio);
       AddChat("[ASSALTO]", "Selo do Empório destruído por magia!",
               Color{165, 235, 75, 255});
     }
   }
 
+  if (rep.inquisitorsHit > 0) {
+    sfx_.PlayHit(ctx.audio);
+  }
+
   if (rep.playerDamageTaken > 0.0f) {
+    sfx_.PlayHit(ctx.audio);
     playerHp_ -= rep.playerDamageTaken;
     if (playerHp_ <= 0.0f) {
       playerHp_ = playerMaxHp_;
@@ -851,13 +889,85 @@ void GrimorHeistApp::Render(engine::EngineContext &ctx, float) {
   ctx.renderer.BeginPostProcess(sw, sh);
   ctx.renderer.BeginScene(camera_, Color{10, 12, 20, 255}, sw, sh);
 
+  const bool useRealRigs = rigs_.IsReady();
   world_.SubmitSceneVisuals(ctx.renderer, scene_, playerEnt_, vehicleEnt_,
                             inVehicle_, firstPerson_, role_, surrendered_,
-                            profile_.cloakStyleIdx);
+                            profile_.cloakStyleIdx, useRealRigs);
+  if (useRealRigs) {
+    // 1. Jogador 3D animado com roupa modular (Ranger ou Peasant no Claustro) + arma em hand_r
+    if (!inVehicle_ && !firstPerson_) {
+      const Color cloakPalette[5] = {
+          {235, 238, 250, 255}, // Tonalidade neutra (preserva textura original)
+          {240, 125, 140, 255}, // Carmesim
+          {130, 175, 255, 255}, // Safira
+          {125, 235, 185, 255}, // Esmeralda
+          {250, 215, 130, 255}, // Dourado
+      };
+      const bool inCloister =
+          (world_.ActiveZone() == WorldZone::ContainmentCloister);
+      const Color outfitTint =
+          inCloister ? Color{255, 165, 110, 255}
+                     : cloakPalette[std::clamp(profile_.cloakStyleIdx, 0, 4)];
+      CharAnimClip pClip = CharAnimClip::Idle;
+      if (castAnimTimer_ > 0.0f) {
+        pClip = lastCastWasSword_ ? CharAnimClip::SwordSlash : CharAnimClip::Cast;
+      } else if (world_.Vault().channeling) {
+        pClip = CharAnimClip::Interact;
+      } else if (!playerGrounded_) {
+        pClip = CharAnimClip::Jump;
+      } else if (moveSpeedSq_ > 0.25f) {
+        pClip = sprinting_ ? CharAnimClip::Sprint : CharAnimClip::Jog;
+      }
+      const GrimoireDef *ag = magic_.ActiveGrimoire(magicState_);
+      const bool useSword =
+          (ag && (ag->attribute == MagicAttribute::AntiMagic ||
+                  ag->attribute == MagicAttribute::Darkness));
+      const Color wepTint = ag ? ag->emissiveColor : WHITE;
+      rigs_.SubmitPlayer(ctx.renderer, ctx.assets, playerPos, playerYawDeg_,
+                         pClip, elapsedSec_, inCloister, outfitTint, useSword,
+                         wepTint);
+    }
+
+    // 2. Inquisidores 3D animados (com Cajado rúnico em hand_r)
+    for (size_t i = 0; i < world_.Inquisitors().size(); ++i) {
+      const auto &inq = world_.Inquisitors()[i];
+      if (inq.hp <= 0.0f)
+        continue;
+      CharAnimClip iClip = CharAnimClip::Walk;
+      if (inq.alerted) {
+        iClip = (inq.castCooldown > 1.25f) ? CharAnimClip::Cast
+                                           : CharAnimClip::Jog;
+      }
+      rigs_.SubmitMaleNpc(ctx.renderer, ctx.assets, inq.position, inq.yawDeg,
+                          iClip, elapsedSec_ + static_cast<float>(i) * 0.37f,
+                          false, Color{165, 155, 200, 255}, true);
+    }
+
+    // 3. NPC Runógrafo 3D animado (no Claustro e na Torre dos Grimórios)
+    if (world_.ActiveZone() == WorldZone::ContainmentCloister ||
+        world_.ActiveZone() == WorldZone::GrimoireTower) {
+      rigs_.SubmitMaleNpc(ctx.renderer, ctx.assets,
+                          world_.Cloister().runographerPos, 35.0f,
+                          CharAnimClip::Talk, elapsedSec_, true,
+                          Color{205, 170, 245, 255}, false);
+    }
+
+    // 4. Peers Remotos (Multiplayer) com rig 3D animado
+    for (size_t i = 0; i < net_.RemotePlayers().size(); ++i) {
+      const auto &rp = net_.RemotePlayers()[i];
+      const Color tint = (rp.role == PlayerRole::Inquisitor)
+                             ? Color{160, 150, 225, 255}
+                             : Color{145, 215, 245, 255};
+      rigs_.SubmitMaleNpc(ctx.renderer, ctx.assets, rp.position, rp.yawDeg,
+                          CharAnimClip::Idle,
+                          elapsedSec_ + static_cast<float>(i) * 0.5f, false,
+                          tint, true);
+    }
+  }
   if (world_.ActiveZone() != WorldZone::ContainmentCloister) {
     magic_.SubmitVisuals(ctx.renderer, magicState_, playerPos, firstPerson_);
   }
-  net_.SubmitRemoteVisuals(ctx.renderer);
+  net_.SubmitRemoteVisuals(ctx.renderer, useRealRigs);
 
   ctx.renderer.ExecuteScenePasses();
   ctx.renderer.EndPostProcess();
@@ -922,6 +1032,7 @@ void GrimorHeistApp::RenderOverlay(engine::EngineContext &) {
     magic_.EquipGrimoire(magicState_, act.selectGrimoireIdx);
     if (const GrimoireDef *g = magic_.ActiveGrimoire(magicState_)) {
       inv_.equipment.boundGrimoireId = g->id;
+      sfx_.PlayUiEquip(ctx_->audio);
       AddChat("[GRIMÓRIO]", "Equipado: " + g->displayName, g->emissiveColor);
       SaveProfile();
     }
@@ -930,10 +1041,12 @@ void GrimorHeistApp::RenderOverlay(engine::EngineContext &) {
   if (act.assignRuneSlot >= 0 && act.assignRuneSlot < 4) {
     magicState_.slotRunes[static_cast<size_t>(act.assignRuneSlot)] =
         act.assignRuneId;
+    sfx_.PlayUiEquip(ctx_->audio);
     SaveProfile();
   }
   if (act.setCloakStyleIdx >= 0) {
     profile_.cloakStyleIdx = act.setCloakStyleIdx;
+    sfx_.PlayUiClick(ctx_->audio);
     SaveProfile();
   }
   if (act.payCloisterBail &&
@@ -942,10 +1055,12 @@ void GrimorHeistApp::RenderOverlay(engine::EngineContext &) {
     if (inv_.purifiedEther >= cost) {
       inv_.purifiedEther -= cost;
       runographerOpen_ = false;
+      sfx_.PlaySell(ctx_->audio);
       AddPopup("Fiança paga ($" + std::to_string(cost) + ")!",
                Color{165, 235, 75, 255});
       ReturnToVespera();
     } else {
+      sfx_.PlayUiError(ctx_->audio);
       AddPopup("Éter insuficiente para fiança!", Color{245, 75, 85, 255});
     }
   }
@@ -981,6 +1096,7 @@ void GrimorHeistApp::OnShutdown(engine::EngineContext &ctx) {
   net_.Stop();
   SaveProfile();
   ctx.window.SetCursorLocked(false);
+  rigs_.Shutdown(ctx.assets);
   magic_.Reset();
 }
 

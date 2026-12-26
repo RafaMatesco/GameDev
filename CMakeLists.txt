@@ -21,6 +21,7 @@ add_library(grimor_heist_core STATIC
     src/inventory/inventory_system.cpp
     src/progression/save_system.cpp
     src/net/game_session_net.cpp
+    src/world/character_rig_manager.cpp
     src/world/vespera_world.cpp
     src/ui/game_hud.cpp
     src/app/grimor_heist_app.cpp

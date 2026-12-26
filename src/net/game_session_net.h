@@ -49,7 +49,8 @@ public:
             MagicAttribute attr, bool manaZoneActive,
             std::vector<ChatMessage> &chatOut);
 
-  void SubmitRemoteVisuals(engine::RenderingServer &renderer) const;
+  void SubmitRemoteVisuals(engine::RenderingServer &renderer,
+                           bool skipCharacterBlockouts = false) const;
   std::vector<SquadMemberInfo> BuildSquadList(const std::string &localName,
                                               float localHp,
                                               float localMaxHp) const;

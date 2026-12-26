@@ -143,23 +143,25 @@ void GameSessionNet::Tick(float dt, const std::string &localName,
   }
 }
 
-void GameSessionNet::SubmitRemoteVisuals(
-    engine::RenderingServer &renderer) const {
+void GameSessionNet::SubmitRemoteVisuals(engine::RenderingServer &renderer,
+                                         bool skipCharacterBlockouts) const {
   for (const auto &rp : remotes_) {
-    const Color body = (rp.role == PlayerRole::Inquisitor)
-                           ? Color{45, 36, 70, 255}
-                           : Color{32, 62, 95, 255};
-    renderer.SubmitVfxBox(
-        {{rp.position.x, rp.position.y + 0.9f, rp.position.z},
-         {0.62f, 1.45f, 0.42f},
-         body,
-         false});
-    renderer.SubmitVfxOrb(
-        {{rp.position.x, rp.position.y + 1.78f, rp.position.z},
-         0.24f,
-         {215, 190, 170, 255},
-         {215, 190, 170, 255},
-         0.0f});
+    if (!skipCharacterBlockouts) {
+      const Color body = (rp.role == PlayerRole::Inquisitor)
+                             ? Color{45, 36, 70, 255}
+                             : Color{32, 62, 95, 255};
+      renderer.SubmitVfxBox(
+          {{rp.position.x, rp.position.y + 0.9f, rp.position.z},
+           {0.62f, 1.45f, 0.42f},
+           body,
+           false});
+      renderer.SubmitVfxOrb(
+          {{rp.position.x, rp.position.y + 1.78f, rp.position.z},
+           0.24f,
+           {215, 190, 170, 255},
+           {215, 190, 170, 255},
+           0.0f});
+    }
     if (rp.manaZoneActive) {
       renderer.SubmitVfxRing(
           {{rp.position.x, rp.position.y + 0.12f, rp.position.z},

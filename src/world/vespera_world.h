@@ -136,7 +136,8 @@ public:
                           const engine::Scene &scene, engine::Entity playerEnt,
                           engine::Entity vehicleEnt, bool inVehicle,
                           bool firstPerson, PlayerRole role,
-                          bool surrendered, int cloakStyleIdx = 0) const;
+                          bool surrendered, int cloakStyleIdx = 0,
+                          bool skipCharacterBlockouts = false) const;
 
   VaultState &Vault() { return vault_; }
   const VaultState &Vault() const { return vault_; }

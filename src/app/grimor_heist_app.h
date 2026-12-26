@@ -7,6 +7,7 @@
 #include "../net/game_session_net.h"
 #include "../progression/save_system.h"
 #include "../ui/game_hud.h"
+#include "../world/character_rig_manager.h"
 #include "../world/vespera_world.h"
 
 #include "engine/core/game_app.h"
@@ -59,11 +60,18 @@ private:
   PersistentProfile profile_{};
   GameSessionNet net_;
   VesperaWorld world_;
+  CharacterRigManager rigs_;
   GameHud hud_;
 
   // Estado do jogador & câmera (1P + 3P com troca de ombro Esq/Dir!)
   float playerHp_ = 100.0f;
   float playerMaxHp_ = 100.0f;
+  float playerYawDeg_ = 180.0f;
+  float castAnimTimer_ = 0.0f;
+  bool lastCastWasSword_ = false;
+  float moveSpeedSq_ = 0.0f;
+  bool sprinting_ = false;
+  bool playerGrounded_ = true;
   bool inVehicle_ = false;
   bool firstPerson_ = false;
   bool rightShoulder_ = true;

@@ -435,7 +435,8 @@ void VesperaWorld::SubmitSceneVisuals(engine::RenderingServer &renderer,
                                       engine::Entity vehicleEnt,
                                       bool inVehicle, bool firstPerson,
                                       PlayerRole role, bool surrendered,
-                                      int cloakStyleIdx) const {
+                                      int cloakStyleIdx,
+                                      bool skipCharacterBlockouts) const {
   // Prédios/estruturas + linhas rúnicas neon
   for (const auto &b : blocks_) {
     renderer.SubmitVfxBox({b.center, b.size, b.color, false});
@@ -520,16 +521,20 @@ void VesperaWorld::SubmitSceneVisuals(engine::RenderingServer &renderer,
     // Pilar de Contenção + NPC Runógrafo
     renderer.SubmitVfxRing({{cloister_.pillarPos.x, 0.1f, cloister_.pillarPos.z}, 2.4f, {245, 55, 85, 255}, 24});
     const Vector3 rp = cloister_.runographerPos;
-    renderer.SubmitVfxBox({{rp.x, 0.95f, rp.z}, {0.65f, 1.6f, 0.45f}, {55, 32, 78, 255}, false});
-    renderer.SubmitVfxOrb({{rp.x, 2.2f, rp.z}, 0.22f, {195, 115, 255, 255}, WHITE, 0.5f});
+    if (!skipCharacterBlockouts) {
+      renderer.SubmitVfxBox({{rp.x, 0.95f, rp.z}, {0.65f, 1.6f, 0.45f}, {55, 32, 78, 255}, false});
+    }
+    renderer.SubmitVfxOrb({{rp.x, 2.25f, rp.z}, 0.20f, {195, 115, 255, 255}, WHITE, 0.5f});
   } else if (zone_ == WorldZone::GrimoireTower) {
     // Portal de saída de volta para Vespera + Runógrafo + Banco + Pedestal
     renderer.SubmitVfxRing({{towerPortalPos_.x, 0.1f, towerPortalPos_.z}, 2.2f, {80, 235, 255, 255}, 24});
     renderer.SubmitVfxRing({{bankPos_.x, 0.1f, bankPos_.z}, 1.8f, {75, 240, 165, 255}, 20});
     renderer.SubmitVfxRing({{lecternPos_.x, 0.1f, lecternPos_.z}, 1.8f, {195, 95, 255, 255}, 20});
     const Vector3 rp = cloister_.runographerPos;
-    renderer.SubmitVfxBox({{rp.x, 0.95f, rp.z}, {0.65f, 1.6f, 0.45f}, {55, 32, 78, 255}, false});
-    renderer.SubmitVfxOrb({{rp.x, 2.2f, rp.z}, 0.22f, {195, 115, 255, 255}, WHITE, 0.5f});
+    if (!skipCharacterBlockouts) {
+      renderer.SubmitVfxBox({{rp.x, 0.95f, rp.z}, {0.65f, 1.6f, 0.45f}, {55, 32, 78, 255}, false});
+    }
+    renderer.SubmitVfxOrb({{rp.x, 2.25f, rp.z}, 0.20f, {195, 115, 255, 255}, WHITE, 0.5f});
   } else if (zone_ == WorldZone::Hideout) {
     renderer.SubmitVfxRing({{hideout_.altarPos.x, 0.12f, hideout_.altarPos.z}, 2.4f, {75, 245, 195, 255}, 28});
     renderer.SubmitVfxOrb({{hideout_.altarPos.x, 1.9f, hideout_.altarPos.z}, 0.36f, {75, 245, 195, 255}, WHITE, 0.55f});
@@ -542,28 +547,30 @@ void VesperaWorld::SubmitSceneVisuals(engine::RenderingServer &renderer,
   // Jogador (em 3ª pessoa e fora do veículo, respeitando cor do Manto!)
   if (!inVehicle && !firstPerson) {
     if (const auto *pt = scene.Get<engine::Transform3D>(playerEnt)) {
-      const Color cloakPalette[5] = {
-          {34, 38, 52, 255},
-          {125, 28, 46, 255},
-          {30, 62, 128, 255},
-          {28, 95, 72, 255},
-          {135, 105, 38, 255},
-      };
-      const Color cloak =
-          (zone_ == WorldZone::ContainmentCloister)
-              ? Color{180, 82, 32, 255} // túnica de contenção
-              : cloakPalette[std::clamp(cloakStyleIdx, 0, 4)];
-      renderer.SubmitVfxBox(
-          {{pt->position.x, pt->position.y + 0.9f, pt->position.z},
-           {0.62f, 1.45f, 0.42f},
-           cloak,
-           false});
-      renderer.SubmitVfxOrb(
-          {{pt->position.x, pt->position.y + 1.78f, pt->position.z},
-           0.24f,
-           {210, 185, 165, 255},
-           {210, 185, 165, 255},
-           0.0f});
+      if (!skipCharacterBlockouts) {
+        const Color cloakPalette[5] = {
+            {34, 38, 52, 255},
+            {125, 28, 46, 255},
+            {30, 62, 128, 255},
+            {28, 95, 72, 255},
+            {135, 105, 38, 255},
+        };
+        const Color cloak =
+            (zone_ == WorldZone::ContainmentCloister)
+                ? Color{180, 82, 32, 255} // túnica de contenção
+                : cloakPalette[std::clamp(cloakStyleIdx, 0, 4)];
+        renderer.SubmitVfxBox(
+            {{pt->position.x, pt->position.y + 0.9f, pt->position.z},
+             {0.62f, 1.45f, 0.42f},
+             cloak,
+             false});
+        renderer.SubmitVfxOrb(
+            {{pt->position.x, pt->position.y + 1.78f, pt->position.z},
+             0.24f,
+             {210, 185, 165, 255},
+             {210, 185, 165, 255},
+             0.0f});
+      }
       if (zone_ == WorldZone::ContainmentCloister) {
         // Bracelete Anti-Magia brilhante no pulso
         renderer.SubmitVfxOrb({{pt->position.x + 0.36f, pt->position.y + 1.05f, pt->position.z}, 0.10f, {245, 50, 75, 255}, WHITE, 0.5f});
@@ -579,16 +586,18 @@ void VesperaWorld::SubmitSceneVisuals(engine::RenderingServer &renderer,
   for (const auto &inq : inquisitors_) {
     if (inq.hp <= 0.0f)
       continue;
-    renderer.SubmitVfxBox(
-        {{inq.position.x, inq.position.y + 0.92f, inq.position.z},
-         {0.68f, 1.55f, 0.46f},
-         {34, 30, 44, 255},
-         false});
+    if (!skipCharacterBlockouts) {
+      renderer.SubmitVfxBox(
+          {{inq.position.x, inq.position.y + 0.92f, inq.position.z},
+           {0.68f, 1.55f, 0.46f},
+           {34, 30, 44, 255},
+           false});
+    }
     const Color alertCol =
         inq.alerted ? Color{255, 55, 75, 255} : Color{80, 165, 255, 255};
     renderer.SubmitVfxOrb(
-        {{inq.position.x, inq.position.y + 2.05f, inq.position.z},
-         0.16f,
+        {{inq.position.x, inq.position.y + 2.15f, inq.position.z},
+         0.14f,
          alertCol,
          WHITE,
          0.5f});
