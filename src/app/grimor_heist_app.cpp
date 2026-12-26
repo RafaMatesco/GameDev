@@ -98,6 +98,7 @@ void GrimorHeistApp::ProcessInput(engine::EngineContext &ctx, float) {
       grimoireScreenOpen_ = false;
       runographerOpen_ = false;
       bankOpen_ = false;
+      netMenuOpen_ = false;
       helpOpen_ = false;
     } else {
       ctx.RequestQuit();
@@ -123,6 +124,14 @@ void GrimorHeistApp::ProcessInput(engine::EngineContext &ctx, float) {
     runographerOpen_ = !runographerOpen_;
     inventoryOpen_ = false;
     grimoireScreenOpen_ = false;
+    bankOpen_ = false;
+    helpOpen_ = false;
+  }
+  if (IsKeyPressed(KEY_N)) {
+    netMenuOpen_ = !netMenuOpen_;
+    inventoryOpen_ = false;
+    grimoireScreenOpen_ = false;
+    runographerOpen_ = false;
     bankOpen_ = false;
     helpOpen_ = false;
   }
@@ -178,9 +187,24 @@ void GrimorHeistApp::ProcessInput(engine::EngineContext &ctx, float) {
     }
   }
 
-  // Mana Skin (F)
+  // Mana Skin (F) e Mana Zone / Pulso Anti-Magia (Z)
   if (IsKeyPressed(KEY_F)) {
     magic_.ToggleManaSkin(magicState_);
+  }
+  if (IsKeyPressed(KEY_Z) && world_.ActiveZone() == WorldZone::Vespera) {
+    if (const auto *pt = scene_.Get<engine::Transform3D>(playerEnt_)) {
+      MagicStepReport zrep{};
+      if (magic_.ActivateManaZone(magicState_, pt->position, zrep)) {
+        if (zrep.nullifiedCount > 0) {
+          AddPopup("PULSO ANTI-MAGIA: " + std::to_string(zrep.nullifiedCount) +
+                       " anulada(s)!",
+                   Color{245, 45, 75, 255});
+        } else {
+          AddPopup("MANA ZONE ATIVADA! (+35% dano / +30% raio)",
+                   Color{95, 225, 255, 255});
+        }
+      }
+    }
   }
 
   // Rendição (Q) -> envia ao Claustro de Contenção com Selo Grau I (ruptura rápida!)
@@ -337,6 +361,19 @@ void GrimorHeistApp::EnterGrimoireTower() {
           Color{195, 145, 255, 255});
 }
 
+void GrimorHeistApp::EnterHideout() {
+  inVehicle_ = false;
+  surrendered_ = false;
+  role_ = PlayerRole::Citizen;
+  magic_.Reset();
+  ctx_->physics.ClearWorld();
+  world_.BuildHideout(scene_, playerEnt_, profile_.hideoutTrapsPlaced);
+  vehicleEnt_ = {};
+  AddChat("[ESCONDERIJO]",
+          "Altar de Purificação (100% lucro) e Armadilhas Defensivas.",
+          Color{75, 245, 195, 255});
+}
+
 void GrimorHeistApp::ReturnToVespera() {
   inVehicle_ = false;
   surrendered_ = false;
@@ -438,6 +475,50 @@ void GrimorHeistApp::HandleInteractions(float dt) {
     return;
   }
 
+  // --- ZONA: ESCONDERIJO (Altar de Purificação 100% + Armadilhas Defensivas)
+  if (world_.ActiveZone() == WorldZone::Hideout) {
+    auto &hd = world_.Hideout();
+    if (Vector3Distance(pt->position, hd.altarPos) < 3.4f) {
+      contextTitle_ = "ALTAR DE PURIFICAÇÃO (100%)";
+      contextAction_ =
+          (inv_.markedEther > 0) ? "[E] Purificar Éter Marcado"
+                                 : "[E] Posicionar Armadilha Defensiva";
+      if (IsKeyPressed(KEY_E)) {
+        if (inv_.markedEther > 0) {
+          const int gained = inv_.markedEther;
+          inv_.purifiedEther += gained;
+          const int lv = profile_.AddEssence(gained / 6);
+          inv_.magicStage = profile_.magicStage;
+          inv_.essenceXp = profile_.essenceXp;
+          inv_.markedEther = 0;
+          saturationLevel_ = 0;
+          if (lv > 0)
+            AddPopup("ESTÁGIO -> " + std::to_string(inv_.magicStage) + "!",
+                     Color{210, 120, 255, 255});
+          AddPopup("PURIFICADO 100%: +$" + std::to_string(gained) + " Éter",
+                   Color{75, 245, 195, 255});
+          SaveProfile();
+        } else if (profile_.hideoutTrapsPlaced < 6) {
+          ++profile_.hideoutTrapsPlaced;
+          hd.defensiveTraps.push_back(
+              {-5.0f + static_cast<float>(profile_.hideoutTrapsPlaced - 1) * 2.0f,
+               0.1f, 2.5f});
+          AddPopup("Armadilha Defensiva ativada!", Color{255, 145, 55, 255});
+          SaveProfile();
+        }
+      }
+      return;
+    }
+    if (Vector3Distance(pt->position, hd.exitPortalPos) < 3.2f) {
+      contextTitle_ = "SAÍDA DO ESCONDERIJO";
+      contextAction_ = "[E] Retornar a Vespera";
+      if (IsKeyPressed(KEY_E))
+        ReturnToVespera();
+      return;
+    }
+    return;
+  }
+
   // --- ZONA: VESPERA
   const auto *vt = scene_.Get<engine::Transform3D>(vehicleEnt_);
   if (!vt)
@@ -456,12 +537,47 @@ void GrimorHeistApp::HandleInteractions(float dt) {
     return;
   }
 
-  // Portal da Torre dos Grimórios (Hub Seguro)
+  // Portal da Torre dos Grimórios, Esconderijo e Bastilha (Turno Inquisidor)
   if (Vector3Distance(pt->position, world_.TowerPortalPos()) < 3.2f) {
     contextTitle_ = "TORRE DOS GRIMÓRIOS";
     contextAction_ = "[E] Entrar no Hub Seguro";
     if (IsKeyPressed(KEY_E)) {
       EnterGrimoireTower();
+      return;
+    }
+  }
+  if (Vector3Distance(pt->position, world_.HideoutPortalPos()) < 3.2f) {
+    contextTitle_ = "ESCONDERIJO";
+    contextAction_ = "[E] Entrar (Altar 100% Purificação)";
+    if (IsKeyPressed(KEY_E)) {
+      EnterHideout();
+      return;
+    }
+  }
+  if (Vector3Distance(pt->position, world_.BastilleGatePos()) < 3.2f) {
+    contextTitle_ = "BASTILHA DA ORDEM";
+    contextAction_ = (role_ == PlayerRole::Inquisitor)
+                         ? "[E] Encerrar Turno de Inquisidor"
+                         : "[E] Assumir Turno de Inquisidor";
+    if (IsKeyPressed(KEY_E)) {
+      if (role_ == PlayerRole::Inquisitor) {
+        role_ = PlayerRole::Citizen;
+        AddChat("[ORDEM]", "Turno de Inquisidor encerrado.",
+                Color{150, 195, 255, 255});
+      } else {
+        role_ = PlayerRole::Inquisitor;
+        const int promo = profile_.AddInquisitorXp(120);
+        if (promo > 0) {
+          AddPopup("PATENTE DA ORDEM: " +
+                       std::string(profile_.InquisitorRankName()),
+                   Color{110, 185, 255, 255});
+        }
+        AddChat("[ORDEM]",
+                "Turno de Inquisidor ativo (" +
+                    std::string(profile_.InquisitorRankName()) + ")!",
+                Color{110, 185, 255, 255});
+        SaveProfile();
+      }
       return;
     }
   }
@@ -614,6 +730,11 @@ void GrimorHeistApp::Update(engine::EngineContext &ctx, float dt) {
 
   world_.StepWorld(dt, playerPos, inVehicle_, role_, saturationLevel_,
                    bountyCount_, surrendered_, magic_, popups_, chat_);
+
+  const GrimoireDef *ag = magic_.ActiveGrimoire(magicState_);
+  net_.Tick(dt, "Vespera_Mage", playerPos, camYawDeg_, playerHp_, playerMaxHp_,
+            role_, ag ? ag->attribute : MagicAttribute::Fire,
+            magicState_.manaZoneActive, chat_);
 }
 
 void GrimorHeistApp::UpdateCamera(float dt) {
@@ -678,6 +799,7 @@ void GrimorHeistApp::Render(engine::EngineContext &ctx, float) {
   if (world_.ActiveZone() != WorldZone::ContainmentCloister) {
     magic_.SubmitVisuals(ctx.renderer, magicState_, playerPos, firstPerson_);
   }
+  net_.SubmitRemoteVisuals(ctx.renderer);
 
   ctx.renderer.ExecuteScenePasses();
   ctx.renderer.EndPostProcess();
@@ -710,8 +832,14 @@ void GrimorHeistApp::RenderOverlay(engine::EngineContext &) {
   hctx.grimoireScreenOpen = grimoireScreenOpen_;
   hctx.runographerOpen = runographerOpen_;
   hctx.bankOpen = bankOpen_;
+  hctx.netMenuOpen = netMenuOpen_;
   hctx.helpOpen = helpOpen_;
   hctx.vehicleTabCargo = vehicleTabCargo_;
+  hctx.netConnected = net_.IsConnected();
+  hctx.netIsHost = net_.IsHost();
+  hctx.netPort = net_.LocalPort();
+  hctx.inquisitorRankName = profile_.InquisitorRankName();
+  hctx.squad = net_.BuildSquadList("Vespera_Mage", playerHp_, playerMaxHp_);
   hctx.bankEther = profile_.bankEther;
   hctx.essenceXp = profile_.essenceXp;
   hctx.nextStageEssence = profile_.EssenceForNextStage();
@@ -774,9 +902,25 @@ void GrimorHeistApp::RenderOverlay(engine::EngineContext &) {
     inv_.purifiedEther += amt;
     SaveProfile();
   }
+  if (act.startHost) {
+    if (net_.StartHost(7777)) {
+      AddChat("[REDE]", "Host UDP iniciado na porta 7777!",
+              Color{75, 245, 165, 255});
+    }
+  } else if (act.joinLocalhost) {
+    if (net_.JoinHost("127.0.0.1", 7777)) {
+      AddChat("[REDE]", "Conectado ao host 127.0.0.1:7777!",
+              Color{95, 215, 255, 255});
+      net_.SendChat("Vespera_Mage", "Entrou no esquadrão!");
+    }
+  } else if (act.disconnectNet) {
+    net_.Stop();
+    AddChat("[REDE]", "Desconectado da sessão.", Color{245, 165, 80, 255});
+  }
 }
 
 void GrimorHeistApp::OnShutdown(engine::EngineContext &ctx) {
+  net_.Stop();
   SaveProfile();
   ctx.window.SetCursorLocked(false);
   magic_.Reset();

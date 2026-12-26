@@ -119,6 +119,15 @@ HudActions GameHud::Render(const HudContext &hctx, const GameDatabase &db,
                                    1.5f);
     DrawText("TORRE DOS GRIMORIOS — HUB SEGURO", static_cast<int>(ban.x + 22),
              static_cast<int>(ban.y + 6), 13, Color{220, 210, 255, 255});
+  } else if (world.ActiveZone() == WorldZone::Hideout) {
+    const Rectangle ban = engine::HudRenderer::ResolveAnchoredRect(
+        engine::UIAnchor::TopCenter, 0, 56, 340, 26, hctx.screenW,
+        hctx.screenH);
+    engine::HudRenderer::DrawPanel(ban, Color{14, 24, 24, 225},
+                                   Color{75, 245, 195, 255}, 1.5f);
+    DrawText("ESCONDERIJO — ALTAR DE PURIFICACAO (100%)",
+             static_cast<int>(ban.x + 14), static_cast<int>(ban.y + 6), 12,
+             Color{175, 255, 225, 255});
   }
 
   // Topo-direito: Saldo de Éter + Estágio + Modo de Câmera
@@ -171,6 +180,46 @@ HudActions GameHud::Render(const HudContext &hctx, const GameDatabase &db,
   }
   if (hctx.bankOpen) {
     DrawBankOverlay(hctx, inv, actions);
+  }
+  if (hctx.netMenuOpen) {
+    DrawRectangle(0, 0, hctx.screenW, hctx.screenH, Color{6, 8, 14, 165});
+    const Rectangle np = engine::HudRenderer::ResolveAnchoredRect(
+        engine::UIAnchor::Center, 0, 0, 420, 230, hctx.screenW, hctx.screenH);
+    engine::HudRenderer::DrawPanel(np, kGlassBg, kManaBlue, 2.0f);
+    DrawText("MULTIPLAYER LAN / ESQUADRAO (UDP)", static_cast<int>(np.x + 20),
+             static_cast<int>(np.y + 18), 15, WHITE);
+    const char *st = hctx.netConnected
+                         ? (hctx.netIsHost ? "Status: HOST ATIVO (porta 7777)"
+                                           : "Status: CONECTADO A 127.0.0.1:7777")
+                         : "Status: Offline (Solo)";
+    DrawText(st, static_cast<int>(np.x + 20), static_cast<int>(np.y + 50), 13,
+             kManaBlue);
+    const Vector2 mouse = GetMousePosition();
+    const bool click = IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
+    if (!hctx.netConnected) {
+      if (engine::HudRenderer::DrawButton({np.x + 20, np.y + 92, 180, 34},
+                                          "Hospedar (:7777)", 12,
+                                          Color{28, 48, 38, 230}, kGlassBgHover,
+                                          kAccentLime, WHITE, mouse, click)) {
+        actions.startHost = true;
+      }
+      if (engine::HudRenderer::DrawButton({np.x + 216, np.y + 92, 180, 34},
+                                          "Entrar 127.0.0.1", 12,
+                                          Color{28, 38, 56, 230}, kGlassBgHover,
+                                          kManaBlue, WHITE, mouse, click)) {
+        actions.joinLocalhost = true;
+      }
+    } else {
+      if (engine::HudRenderer::DrawButton({np.x + 20, np.y + 92, 180, 34},
+                                          "Desconectar", 12,
+                                          Color{68, 28, 34, 230}, kGlassBgHover,
+                                          RED, WHITE, mouse, click)) {
+        actions.disconnectNet = true;
+      }
+    }
+    DrawText("Pressione [N] ou [ESC] para fechar", static_cast<int>(np.x + 20),
+             static_cast<int>(np.y + np.height - 26), 12,
+             Color{180, 190, 210, 220});
   }
   if (hctx.helpOpen) {
     const Rectangle hr = engine::HudRenderer::ResolveAnchoredRect(
@@ -296,11 +345,26 @@ void GameHud::DrawBottomLeftStatus(const HudContext &hctx,
   const float baseX = 16.0f;
   const float baseY = static_cast<float>(hctx.screenH) - 56.0f;
 
+  // Lista do Esquadrão (até 3 magos com bolinha colorida + coroa, fiel à Img 4!)
+  for (size_t si = 0; si < hctx.squad.size() && si < 3; ++si) {
+    const auto &m = hctx.squad[si];
+    const float sy = baseY - 38.0f - static_cast<float>(si) * 24.0f;
+    DrawCircle(static_cast<int>(baseX + 5), static_cast<int>(sy + 5), 4.0f,
+               m.dotColor);
+    std::string nm = m.name + (m.isLeader ? " *" : "");
+    DrawText(nm.c_str(), static_cast<int>(baseX + 14), static_cast<int>(sy - 1),
+             11, WHITE);
+    engine::HudRenderer::DrawBar({baseX + 14, sy + 12, 120, 4},
+                                 m.hp / std::max(1.0f, m.maxHp),
+                                 Color{230, 235, 240, 220},
+                                 Color{26, 28, 38, 180}, Color{0, 0, 0, 0});
+  }
+
   // Chat transparente acima do esquadrão (Img 4 & 5)
   const int maxShow = std::min<int>(5, static_cast<int>(chat.size()));
   for (int i = 0; i < maxShow; ++i) {
     const auto &msg = chat[chat.size() - static_cast<size_t>(maxShow - i)];
-    const int cy = static_cast<int>(baseY - 118.0f + i * 16.0f);
+    const int cy = static_cast<int>(baseY - 190.0f + i * 16.0f);
     std::string line = msg.timestamp + " " + msg.text;
     DrawText(line.c_str(), static_cast<int>(baseX), cy, 12, msg.color);
   }
@@ -353,6 +417,15 @@ void GameHud::DrawBottomLeftStatus(const HudContext &hctx,
                Color{200, 35, 55, 235});
     DrawText(bnt, static_cast<int>(bx + 116), static_cast<int>(baseY + 2), 11,
              WHITE);
+  }
+  if (magic.manaZoneActive) {
+    DrawText("MANA ZONE ATIVA", static_cast<int>(bx + 150),
+             static_cast<int>(baseY + 2), 12, kManaBlue);
+  } else if (hctx.role == PlayerRole::Inquisitor &&
+             !hctx.inquisitorRankName.empty()) {
+    std::string rlbl = "ORDEM: " + hctx.inquisitorRankName;
+    DrawText(rlbl.c_str(), static_cast<int>(bx + 24),
+             static_cast<int>(baseY + 2), 12, Color{110, 185, 255, 255});
   }
 }
 

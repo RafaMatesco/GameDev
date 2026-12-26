@@ -49,6 +49,12 @@ struct PlayerMagicState {
   float manaSkinHp = 0.0f;
   float manaSkinMax = 60.0f;
 
+  // Mana Zone (Domínio de Mana — amplifica dano/raio e revela alvos no escuro)
+  bool manaZoneActive = false;
+  float manaZoneTimer = 0.0f;
+  float manaZoneCooldown = 0.0f;
+  float manaZoneRadius = 12.0f;
+
   // Reforço (speed/turbo)
   float speedMultiplier = 1.0f;
   float reinforcementTimer = 0.0f;
@@ -81,6 +87,8 @@ public:
   const GrimoireDef *ActiveGrimoire(const PlayerMagicState &state) const;
 
   void ToggleManaSkin(PlayerMagicState &state) const;
+  bool ActivateManaZone(PlayerMagicState &state, Vector3 playerPos,
+                        MagicStepReport &outReport);
 
   // Conjura o feitiço do slot [0..3] do Grimório equipado.
   bool CastPlayerSlot(PlayerMagicState &state, int slotIdx, Vector3 origin,

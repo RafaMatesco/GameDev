@@ -17,7 +17,16 @@ enum class PlayerRole : uint8_t { Citizen = 0, Outlaw = 1, Inquisitor = 2 };
 enum class WorldZone : uint8_t {
   Vespera = 0,
   ContainmentCloister = 1,
-  GrimoireTower = 2
+  GrimoireTower = 2,
+  Hideout = 3
+};
+
+struct HideoutState {
+  Vector3 altarPos{0.0f, 0.0f, -8.0f};
+  Vector3 exitPortalPos{0.0f, 0.0f, 9.5f};
+  int queuedMarkedEther = 0;
+  float purifyProgress = 0.0f; // [0..1]
+  std::vector<Vector3> defensiveTraps;
 };
 
 struct ManaFragmentNode {
@@ -95,11 +104,17 @@ public:
   void BuildContainmentCloister(engine::Scene &scene, engine::Entity &outPlayer,
                                 int sealGrade);
   void BuildGrimoireTower(engine::Scene &scene, engine::Entity &outPlayer);
+  void BuildHideout(engine::Scene &scene, engine::Entity &outPlayer,
+                    int savedTraps);
 
   WorldZone ActiveZone() const { return zone_; }
   CloisterState &Cloister() { return cloister_; }
   const CloisterState &Cloister() const { return cloister_; }
+  HideoutState &Hideout() { return hideout_; }
+  const HideoutState &Hideout() const { return hideout_; }
   Vector3 TowerPortalPos() const { return towerPortalPos_; }
+  Vector3 HideoutPortalPos() const { return hideoutPortalPos_; }
+  Vector3 BastilleGatePos() const { return bastilleGatePos_; }
   Vector3 BankPos() const { return bankPos_; }
   Vector3 LecternPos() const { return lecternPos_; }
   const std::vector<Vector3> &FencePositions() const { return fencePositions_; }
@@ -136,6 +151,7 @@ public:
 private:
   WorldZone zone_ = WorldZone::Vespera;
   CloisterState cloister_{};
+  HideoutState hideout_{};
   std::vector<StreetBlockVisual> blocks_;
   std::vector<StreetLamp> lamps_;
   std::vector<InquisitorUnit> inquisitors_;
@@ -144,6 +160,8 @@ private:
   Vector3 fencePos_{24.0f, 0.0f, 16.0f}; // Receptador Leste ($)
   std::vector<Vector3> fencePositions_{{24.0f, 0.0f, 16.0f}, {-22.0f, 0.0f, 12.0f}};
   Vector3 towerPortalPos_{0.0f, 0.0f, 22.0f};
+  Vector3 hideoutPortalPos_{14.0f, 0.0f, 22.0f};
+  Vector3 bastilleGatePos_{-16.0f, 0.0f, 22.0f};
   Vector3 bankPos_{-6.0f, 0.0f, -8.0f};
   Vector3 lecternPos_{0.0f, 0.0f, -10.0f};
   float animClock_ = 0.0f;

@@ -3,6 +3,7 @@
 #include "../data/game_database.h"
 #include "../inventory/inventory_system.h"
 #include "../magic/magic_system.h"
+#include "../net/game_session_net.h"
 #include "../world/vespera_world.h"
 
 #include "engine/ui/hud_renderer.h"
@@ -34,8 +35,14 @@ struct HudContext {
   bool grimoireScreenOpen = false;
   bool runographerOpen = false;
   bool bankOpen = false;
+  bool netMenuOpen = false;
   bool helpOpen = false;
   bool vehicleTabCargo = false;
+  bool netConnected = false;
+  bool netIsHost = false;
+  uint16_t netPort = 7777;
+  std::string inquisitorRankName;
+  std::vector<SquadMemberInfo> squad;
   int bankEther = 0;
   int essenceXp = 0;
   int nextStageEssence = 350;
@@ -55,6 +62,9 @@ struct HudActions {
   bool payCloisterBail = false;
   int setCloakStyleIdx = -1;
   int bankDelta = 0; // >0 = depositar, <0 = sacar
+  bool startHost = false;
+  bool joinLocalhost = false;
+  bool disconnectNet = false;
 };
 
 class GameHud {

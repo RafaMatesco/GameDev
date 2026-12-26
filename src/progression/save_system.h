@@ -19,6 +19,18 @@ struct PersistentProfile {
   int auraStyleIdx = 0;
   int sealedBreaksCompleted = 0;
 
+  // Trilha paralela de Inquisidor (Patentes da Ordem: 0..3)
+  int inquisitorRank = 0;
+  int inquisitorXp = 0;
+  int hideoutTrapsPlaced = 0;
+
+  const char *InquisitorRankName() const {
+    static const char *kRanks[4] = {"Iniciado", "Sentinela", "Caçador do Selo",
+                                    "Inquisidor-Chefe"};
+    return kRanks[std::clamp(inquisitorRank, 0, 3)];
+  }
+  int AddInquisitorXp(int amount);
+
   int EssenceForNextStage() const {
     return 350 + (9 - magicStage) * 150;
   }

@@ -1,6 +1,7 @@
 #include "data/game_database.h"
 #include "inventory/inventory_system.h"
 #include "magic/magic_system.h"
+#include "net/game_session_net.h"
 #include "progression/save_system.h"
 #include "world/vespera_world.h"
 
@@ -139,6 +140,37 @@ int main() {
   CHECK(world.Cloister().sealGrade == 2 &&
         world.Cloister().runesRequired == 4 &&
         world.Cloister().fragments.size() == 5);
+
+  // 7. Marco 3: Mana Zone, Esconderijo, Patentes da Ordem e Multiplayer UDP Loopback
+  MagicStepReport mzRep{};
+  CHECK(magic.ActivateManaZone(state, {0, 0, 0}, mzRep));
+  CHECK(state.manaZoneActive && state.manaZoneTimer > 0.0f);
+
+  world.BuildHideout(scene, pEnt, 3);
+  CHECK(world.ActiveZone() == WorldZone::Hideout &&
+        world.Hideout().defensiveTraps.size() == 3);
+
+  CHECK(prof.AddInquisitorXp(350) == 1);
+  CHECK(std::string(prof.InquisitorRankName()) == "Sentinela");
+
+  GameSessionNet hostNet, clientNet;
+  CHECK(hostNet.StartHost(0));
+  const uint16_t netPort = hostNet.LocalPort();
+  CHECK(clientNet.JoinHost("127.0.0.1", netPort));
+
+  std::vector<ChatMessage> hostChat, clientChat;
+  clientNet.SendChat("Aliado", "Iniciando assalto!");
+  for (int i = 0; i < 6; ++i) {
+    clientNet.Tick(0.05f, "Aliado", {3, 0, -5}, 90.0f, 90.0f, 100.0f,
+                   PlayerRole::Outlaw, MagicAttribute::Wind, false, clientChat);
+    hostNet.Tick(0.05f, "Lider", {0, 0, 0}, 0.0f, 100.0f, 100.0f,
+                 PlayerRole::Outlaw, MagicAttribute::Fire, true, hostChat);
+  }
+  CHECK(hostNet.RemotePlayers().size() == 1);
+  CHECK(hostNet.BuildSquadList("Lider", 100, 100).size() == 2);
+  CHECK(!hostChat.empty());
+  clientNet.Stop();
+  hostNet.Stop();
 
   std::printf(g_failures == 0 ? "OK: grimor_heist_tests passaram\n"
                               : "%d falha(s)\n",

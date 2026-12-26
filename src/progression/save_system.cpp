@@ -21,6 +21,19 @@ int PersistentProfile::AddEssence(int amount) {
   return levels;
 }
 
+int PersistentProfile::AddInquisitorXp(int amount) {
+  if (amount <= 0)
+    return 0;
+  inquisitorXp += amount;
+  int promos = 0;
+  while (inquisitorRank < 3 && inquisitorXp >= 300 * (inquisitorRank + 1)) {
+    inquisitorXp -= 300 * (inquisitorRank + 1);
+    ++inquisitorRank;
+    ++promos;
+  }
+  return promos;
+}
+
 bool PersistentProfile::Save(const std::filesystem::path &path,
                              const PlayerInventoryState &inv) const {
   nlohmann::json j;
@@ -33,6 +46,9 @@ bool PersistentProfile::Save(const std::filesystem::path &path,
   j["cloakStyleIdx"] = cloakStyleIdx;
   j["auraStyleIdx"] = auraStyleIdx;
   j["sealedBreaksCompleted"] = sealedBreaksCompleted;
+  j["inquisitorRank"] = inquisitorRank;
+  j["inquisitorXp"] = inquisitorXp;
+  j["hideoutTrapsPlaced"] = hideoutTrapsPlaced;
   j["slotRunes"] = nlohmann::json::array(
       {slotRunes[0], slotRunes[1], slotRunes[2], slotRunes[3]});
 
@@ -63,6 +79,9 @@ bool PersistentProfile::Load(const std::filesystem::path &path,
   cloakStyleIdx = std::clamp(j.value("cloakStyleIdx", 0), 0, 4);
   auraStyleIdx = std::clamp(j.value("auraStyleIdx", 0), 0, 4);
   sealedBreaksCompleted = std::max(0, j.value("sealedBreaksCompleted", 0));
+  inquisitorRank = std::clamp(j.value("inquisitorRank", 0), 0, 3);
+  inquisitorXp = std::max(0, j.value("inquisitorXp", 0));
+  hideoutTrapsPlaced = std::max(0, j.value("hideoutTrapsPlaced", 0));
 
   inv.purifiedEther = purifiedEther;
   inv.magicStage = magicStage;

@@ -260,6 +260,60 @@ void VesperaWorld::BuildGrimoireTower(engine::Scene &scene,
   scene.Add<engine::CharacterController>(outPlayer, cc);
 }
 
+void VesperaWorld::BuildHideout(engine::Scene &scene,
+                                engine::Entity &outPlayer, int savedTraps) {
+  zone_ = WorldZone::Hideout;
+  scene.Clear();
+  blocks_.clear();
+  lamps_.clear();
+  inquisitors_.clear();
+  rain_.clear();
+
+  auto addSolid = [&](const char *name, Vector3 center, Vector3 size,
+                      Color col, bool trim, Color trimCol) {
+    engine::Entity e = scene.Create(name);
+    scene.Add<engine::Transform3D>(e, engine::Transform3D{center, {}, {1, 1, 1}});
+    engine::Collider c;
+    c.shape = static_cast<int>(engine::ColliderShape::Box);
+    c.size = size;
+    c.layer = 1;
+    c.mask = -1;
+    scene.Add<engine::Collider>(e, c);
+    blocks_.push_back({center, size, col, trim, trimCol});
+  };
+
+  addSolid("Hideout_Floor", {0, -0.5f, 0}, {24, 1, 24}, {18, 22, 26, 255}, false, {});
+  addSolid("HWall_N", {0, 4.5f, -12}, {24, 9, 1}, {22, 24, 30, 255}, true, {75, 245, 195, 255});
+  addSolid("HWall_S", {0, 4.5f, 12}, {24, 9, 1}, {22, 24, 30, 255}, false, {});
+  addSolid("HWall_W", {-12, 4.5f, 0}, {1, 9, 24}, {22, 24, 30, 255}, false, {});
+  addSolid("HWall_E", {12, 4.5f, 0}, {1, 9, 24}, {22, 24, 30, 255}, false, {});
+  addSolid("Altar_Base", {0, 0.65f, -8}, {2.4f, 1.3f, 2.4f}, {32, 36, 48, 255}, true, {75, 245, 195, 255});
+
+  lamps_ = {
+      {{0, 4.2f, -8}, {75, 245, 195, 255}},
+      {{-6, 3.8f, 2}, {150, 110, 255, 255}},
+      {{6, 3.8f, 2}, {150, 110, 255, 255}},
+  };
+
+  hideout_.altarPos = {0.0f, 0.0f, -8.0f};
+  hideout_.exitPortalPos = {0.0f, 0.0f, 9.5f};
+  hideout_.defensiveTraps.clear();
+  for (int i = 0; i < std::min(savedTraps, 6); ++i) {
+    hideout_.defensiveTraps.push_back(
+        {-5.0f + static_cast<float>(i) * 2.0f, 0.1f, 2.5f});
+  }
+
+  outPlayer = scene.Create("Jogador");
+  scene.Add<engine::Transform3D>(
+      outPlayer, engine::Transform3D{{0.0f, 0.5f, 5.5f}, {0, 180.0f, 0}, {1, 1, 1}});
+  engine::CharacterController cc;
+  cc.radius = 0.38f;
+  cc.height = 1.75f;
+  cc.layer = 2;
+  cc.mask = -1;
+  scene.Add<engine::CharacterController>(outPlayer, cc);
+}
+
 void VesperaWorld::SyncInquisitorBuffers(std::vector<Vector3> &positions,
                                          std::vector<float> &hps) const {
   positions.resize(inquisitors_.size());
@@ -418,9 +472,11 @@ void VesperaWorld::SubmitSceneVisuals(engine::RenderingServer &renderer,
       renderer.SubmitVfxOrb({{fp.x, 1.6f, fp.z}, 0.32f, {65, 240, 145, 255}, WHITE, 0.5f});
     }
 
-    // Portal para a Torre dos Grimórios (Hub Seguro)
+    // Portal para a Torre dos Grimórios (Hub Seguro), Esconderijo e Bastilha
     renderer.SubmitVfxRing({{towerPortalPos_.x, 0.1f, towerPortalPos_.z}, 2.2f, {155, 95, 255, 255}, 28});
     renderer.SubmitVfxWireCylinder({{towerPortalPos_.x, 1.8f, towerPortalPos_.z}, 1.3f, 1.3f, 3.4f, 16, {155, 95, 255, 220}});
+    renderer.SubmitVfxRing({{hideoutPortalPos_.x, 0.1f, hideoutPortalPos_.z}, 2.0f, {75, 245, 195, 255}, 24});
+    renderer.SubmitVfxRing({{bastilleGatePos_.x, 0.1f, bastilleGatePos_.z}, 2.0f, {245, 65, 85, 255}, 24});
 
     // Veículo Rúnico
     if (const auto *vt = scene.Get<engine::Transform3D>(vehicleEnt)) {
@@ -451,6 +507,13 @@ void VesperaWorld::SubmitSceneVisuals(engine::RenderingServer &renderer,
     const Vector3 rp = cloister_.runographerPos;
     renderer.SubmitVfxBox({{rp.x, 0.95f, rp.z}, {0.65f, 1.6f, 0.45f}, {55, 32, 78, 255}, false});
     renderer.SubmitVfxOrb({{rp.x, 2.2f, rp.z}, 0.22f, {195, 115, 255, 255}, WHITE, 0.5f});
+  } else if (zone_ == WorldZone::Hideout) {
+    renderer.SubmitVfxRing({{hideout_.altarPos.x, 0.12f, hideout_.altarPos.z}, 2.4f, {75, 245, 195, 255}, 28});
+    renderer.SubmitVfxOrb({{hideout_.altarPos.x, 1.9f, hideout_.altarPos.z}, 0.36f, {75, 245, 195, 255}, WHITE, 0.55f});
+    renderer.SubmitVfxRing({{hideout_.exitPortalPos.x, 0.12f, hideout_.exitPortalPos.z}, 2.0f, {80, 210, 255, 255}, 24});
+    for (const auto &tp : hideout_.defensiveTraps) {
+      renderer.SubmitVfxRing({tp, 1.25f, {255, 125, 45, 255}, 20});
+    }
   }
 
   // Jogador (em 3ª pessoa e fora do veículo, respeitando cor do Manto!)

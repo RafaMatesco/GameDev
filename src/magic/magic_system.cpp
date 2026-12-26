@@ -61,6 +61,40 @@ void MagicSystem::ToggleManaSkin(PlayerMagicState &state) const {
   }
 }
 
+bool MagicSystem::ActivateManaZone(PlayerMagicState &state, Vector3 playerPos,
+                                   MagicStepReport &outReport) {
+  if (state.manaZoneCooldown > 0.0f)
+    return false;
+  const GrimoireDef *g = ActiveGrimoire(state);
+  if (!g)
+    return false;
+
+  if (g->attribute == MagicAttribute::AntiMagic) {
+    state.manaZoneCooldown = 10.0f;
+    SpawnBurst(Vector3Add(playerPos, {0, 1.0f, 0}), g->emissiveColor, 28, 9.0f);
+    for (size_t i = active_.Size(); i > 0; --i) {
+      const size_t idx = i - 1;
+      if (active_[idx].nullifiable &&
+          Vector3Distance(active_[idx].position, playerPos) <=
+              state.manaZoneRadius) {
+        SpawnBurst(active_[idx].position, g->emissiveColor, 12, 6.0f);
+        active_.EraseSwap(idx);
+        ++outReport.nullifiedCount;
+      }
+    }
+    return true;
+  }
+
+  if (state.mana < 30.0f)
+    return false;
+  state.mana -= 30.0f;
+  state.manaZoneActive = true;
+  state.manaZoneTimer = 9.0f;
+  state.manaZoneCooldown = 16.0f;
+  SpawnBurst(Vector3Add(playerPos, {0, 1.0f, 0}), g->emissiveColor, 24, 8.0f);
+  return true;
+}
+
 void MagicSystem::SpawnBurst(Vector3 pos, Color col, int count, float speed) {
   for (int i = 0; i < count; ++i) {
     if (sparks_.Size() >= 480)
@@ -109,6 +143,11 @@ bool MagicSystem::CastPlayerSlot(PlayerMagicState &state, int slotIdx,
       if (r->delayed)
         duration *= 1.35f;
     }
+  }
+
+  if (state.manaZoneActive) {
+    damage *= 1.35f;
+    radius *= 1.30f;
   }
 
   if (manaCost > 0.0f && state.mana < manaCost)
@@ -238,6 +277,17 @@ void MagicSystem::Step(float dt, PlayerMagicState &playerState,
 
   if (playerState.castGlowTimer > 0.0f)
     playerState.castGlowTimer = std::max(0.0f, playerState.castGlowTimer - dt);
+
+  if (playerState.manaZoneCooldown > 0.0f)
+    playerState.manaZoneCooldown =
+        std::max(0.0f, playerState.manaZoneCooldown - dt);
+  if (playerState.manaZoneActive) {
+    playerState.manaZoneTimer -= dt;
+    if (playerState.manaZoneTimer <= 0.0f) {
+      playerState.manaZoneActive = false;
+      playerState.manaZoneTimer = 0.0f;
+    }
+  }
 
   if (playerState.reinforcementTimer > 0.0f) {
     playerState.reinforcementTimer -= dt;
@@ -457,6 +507,23 @@ void MagicSystem::SubmitVisuals(engine::RenderingServer &renderer,
       renderer.SubmitPointLight(
           {Vector3Add(playerPos, {0, 1.0f, 0}), Color{70, 200, 255, 255}, 5.0f,
            1.1f});
+    }
+
+    // Domínio luminoso de Mana Zone ao redor do conjurador
+    if (playerState.manaZoneActive) {
+      const Color zc = g->emissiveColor;
+      renderer.SubmitVfxRing(
+          {{playerPos.x, playerPos.y + 0.14f, playerPos.z},
+           playerState.manaZoneRadius,
+           zc,
+           36});
+      renderer.SubmitVfxRing(
+          {{playerPos.x, playerPos.y + 2.6f, playerPos.z},
+           playerState.manaZoneRadius * 0.85f,
+           Color{zc.r, zc.g, zc.b, 150},
+           32});
+      renderer.SubmitPointLight(
+          {{playerPos.x, playerPos.y + 2.2f, playerPos.z}, zc, 16.0f, 1.5f});
     }
   }
 
