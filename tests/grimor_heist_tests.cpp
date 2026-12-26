@@ -31,10 +31,10 @@ int main() {
     root = root.parent_path();
   }
 
-  // 1. Carregamento data-driven dos 8 Grimórios e 5 Runas Mana Method (Marco 2)
+  // 1. Carregamento data-driven dos 9 Grimórios (incluindo 3 Arcanos) e 5 Runas
   GameDatabase db;
   CHECK(db.LoadFromDirectory(root / "assets" / "data"));
-  CHECK(db.Grimoires().size() == 8);
+  CHECK(db.Grimoires().size() == 9);
   CHECK(db.Runes().size() == 5);
   CHECK(db.FindGrimoire("grimoire_fire") != nullptr);
   CHECK(db.FindGrimoire("grimoire_wind") != nullptr);
@@ -43,6 +43,8 @@ int main() {
   CHECK(db.FindGrimoire("grimoire_water") != nullptr);
   CHECK(db.FindGrimoire("grimoire_spatial") != nullptr);
   CHECK(db.FindGrimoire("grimoire_chains") != nullptr);
+  const GrimoireDef *dark = db.FindGrimoire("grimoire_darkness");
+  CHECK(dark != nullptr && dark->isArcaneStage);
   const GrimoireDef *anti = db.FindGrimoire("grimoire_antimagic");
   CHECK(anti != nullptr && anti->seals == 5 && anti->isArcaneStage &&
         anti->maxMana == 0.0f && !anti->allowsManaSkin);
@@ -171,6 +173,18 @@ int main() {
   CHECK(!hostChat.empty());
   clientNet.Stop();
   hostNet.Stop();
+
+  // 8. Marco 4: Eclipse do Conselho (converte estoque físico em Essência,
+  // preservando Grimório, Estágio, Banco e Bolso Selado)
+  inv.bag.TryAddItem(*canister, 1);
+  inv.markedEther = 2000;
+  const int prevStage = prof.magicStage;
+  const int eclipseBonus = prof.TriggerCouncilEclipse(inv, db);
+  CHECK(eclipseBonus >= 150 && prof.eclipseCount == 1);
+  CHECK(inv.bag.Items().empty() && inv.markedEther == 0);
+  CHECK(prof.magicStage <= prevStage); // Estágio preservado ou evoluído!
+  CHECK(inv.sealedPouch.Items().size() == 1); // Bolso Selado intacto!
+  CHECK(prof.bankEther == 5500);              // Banco intacto!
 
   std::printf(g_failures == 0 ? "OK: grimor_heist_tests passaram\n"
                               : "%d falha(s)\n",

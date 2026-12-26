@@ -15,6 +15,7 @@ set(ARCANE_BUILD_CLI OFF CACHE BOOL "" FORCE)
 add_subdirectory("${ARCANE_ENGINE_DIR}" "${CMAKE_BINARY_DIR}/arcane_engine_build")
 
 add_library(grimor_heist_core STATIC
+    src/audio/game_audio.cpp
     src/data/game_database.cpp
     src/magic/magic_system.cpp
     src/inventory/inventory_system.cpp

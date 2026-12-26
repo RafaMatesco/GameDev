@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../audio/game_audio.h"
 #include "../data/game_database.h"
 #include "../inventory/inventory_system.h"
 #include "../magic/magic_system.h"
@@ -51,6 +52,7 @@ private:
   engine::Entity vehicleEnt_{};
 
   GameDatabase db_;
+  GameAudioBank sfx_;
   MagicSystem magic_;
   PlayerMagicState magicState_{};
   PlayerInventoryState inv_{};
@@ -96,6 +98,7 @@ private:
   std::vector<Vector3> inqPosBuf_;
   std::vector<float> inqHpBuf_;
   float elapsedSec_ = 0.0f;
+  float eclipseCountdownSec_ = 10800.0f; // 3h sazonais (F9 dispara teste)
 };
 
 } // namespace grimor

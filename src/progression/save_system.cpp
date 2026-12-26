@@ -34,6 +34,25 @@ int PersistentProfile::AddInquisitorXp(int amount) {
   return promos;
 }
 
+int PersistentProfile::TriggerCouncilEclipse(PlayerInventoryState &inv,
+                                             const GameDatabase &db) {
+  const int physicalValue = inv.bag.TotalValue(db) +
+                            inv.vehicleTrunk.TotalValue(db) +
+                            inv.vehicleCargo.TotalValue(db) + inv.markedEther +
+                            hideoutTrapsPlaced * 250;
+  const int bonusEssence = std::max(150, physicalValue / 5);
+  inv.bag.Clear();
+  inv.vehicleTrunk.Clear();
+  inv.vehicleCargo.Clear();
+  inv.markedEther = 0;
+  hideoutTrapsPlaced = 0;
+  ++eclipseCount;
+  AddEssence(bonusEssence);
+  inv.magicStage = magicStage;
+  inv.essenceXp = essenceXp;
+  return bonusEssence;
+}
+
 bool PersistentProfile::Save(const std::filesystem::path &path,
                              const PlayerInventoryState &inv) const {
   nlohmann::json j;
@@ -49,6 +68,7 @@ bool PersistentProfile::Save(const std::filesystem::path &path,
   j["inquisitorRank"] = inquisitorRank;
   j["inquisitorXp"] = inquisitorXp;
   j["hideoutTrapsPlaced"] = hideoutTrapsPlaced;
+  j["eclipseCount"] = eclipseCount;
   j["slotRunes"] = nlohmann::json::array(
       {slotRunes[0], slotRunes[1], slotRunes[2], slotRunes[3]});
 
@@ -82,6 +102,7 @@ bool PersistentProfile::Load(const std::filesystem::path &path,
   inquisitorRank = std::clamp(j.value("inquisitorRank", 0), 0, 3);
   inquisitorXp = std::max(0, j.value("inquisitorXp", 0));
   hideoutTrapsPlaced = std::max(0, j.value("hideoutTrapsPlaced", 0));
+  eclipseCount = std::max(0, j.value("eclipseCount", 0));
 
   inv.purifiedEther = purifiedEther;
   inv.magicStage = magicStage;

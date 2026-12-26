@@ -23,6 +23,7 @@ struct PersistentProfile {
   int inquisitorRank = 0;
   int inquisitorXp = 0;
   int hideoutTrapsPlaced = 0;
+  int eclipseCount = 0;
 
   const char *InquisitorRankName() const {
     static const char *kRanks[4] = {"Iniciado", "Sentinela", "Caçador do Selo",
@@ -30,6 +31,10 @@ struct PersistentProfile {
     return kRanks[std::clamp(inquisitorRank, 0, 3)];
   }
   int AddInquisitorXp(int amount);
+
+  // Eclipse do Conselho: converte estoque físico/esconderijo em Essência bônus
+  // preservando Grimórios, Estágio de Magia, Runas, Banco e Bolso Selado!
+  int TriggerCouncilEclipse(PlayerInventoryState &inv, const GameDatabase &db);
 
   int EssenceForNextStage() const {
     return 350 + (9 - magicStage) * 150;

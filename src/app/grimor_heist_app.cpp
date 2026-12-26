@@ -35,6 +35,7 @@ bool GrimorHeistApp::OnInit(engine::EngineContext &ctx) {
   }
 
   magic_.Init(db_);
+  sfx_.Init(ctx.audio);
   magic_.EquipGrimoire(magicState_, 0);
   if (const GrimoireDef *g = magic_.ActiveGrimoire(magicState_)) {
     inv_.equipment.boundGrimoireId = g->id;
@@ -190,12 +191,15 @@ void GrimorHeistApp::ProcessInput(engine::EngineContext &ctx, float) {
   // Mana Skin (F) e Mana Zone / Pulso Anti-Magia (Z)
   if (IsKeyPressed(KEY_F)) {
     magic_.ToggleManaSkin(magicState_);
+    sfx_.PlayManaSkin(ctx.audio);
   }
   if (IsKeyPressed(KEY_Z) && world_.ActiveZone() == WorldZone::Vespera) {
     if (const auto *pt = scene_.Get<engine::Transform3D>(playerEnt_)) {
       MagicStepReport zrep{};
       if (magic_.ActivateManaZone(magicState_, pt->position, zrep)) {
+        sfx_.PlayManaZone(ctx.audio);
         if (zrep.nullifiedCount > 0) {
+          sfx_.PlayAntiMagicNullify(ctx.audio);
           AddPopup("PULSO ANTI-MAGIA: " + std::to_string(zrep.nullifiedCount) +
                        " anulada(s)!",
                    Color{245, 45, 75, 255});
@@ -205,6 +209,21 @@ void GrimorHeistApp::ProcessInput(engine::EngineContext &ctx, float) {
         }
       }
     }
+  }
+
+  // [F9] Simula a chegada do Eclipse do Conselho (conversão sazonal)
+  if (IsKeyPressed(KEY_F9)) {
+    const int bonus = profile_.TriggerCouncilEclipse(inv_, db_);
+    sfx_.PlayEclipseBell(ctx.audio);
+    SaveProfile();
+    AddChat("[ECLIPSE]",
+            "Eclipse do Conselho #" + std::to_string(profile_.eclipseCount) +
+                "! +" + std::to_string(bonus) +
+                " Essência bônus. Grimórios e Estágio preservados!",
+            Color{235, 65, 95, 255});
+    AddPopup("ECLIPSE: +" + std::to_string(bonus) + " Essência!",
+             Color{235, 75, 115, 255});
+    eclipseCountdownSec_ = 10800.0f;
   }
 
   // Rendição (Q) -> envia ao Claustro de Contenção com Selo Grau I (ruptura rápida!)
@@ -258,11 +277,14 @@ void GrimorHeistApp::ProcessInput(engine::EngineContext &ctx, float) {
       MagicStepReport rep{};
       if (magic_.CastPlayerSlot(magicState_, activeHotbarSlot_, castOrigin,
                                 aimDir, pt->position, rep)) {
+        if (const GrimoireDef *ag = magic_.ActiveGrimoire(magicState_))
+          sfx_.PlayCast(ctx.audio, ag->attribute);
         if (rep.spatialTeleported) {
           pt->position = rep.teleportTarget;
           AddPopup("PORTAL ESPACIAL!", Color{95, 245, 255, 255});
         }
         if (rep.nullifiedCount > 0) {
+          sfx_.PlayAntiMagicNullify(ctx.audio);
           AddPopup("ANTI-MAGIA: " + std::to_string(rep.nullifiedCount) +
                        " magia(s) anulada(s)!",
                    Color{245, 45, 75, 255});
@@ -639,6 +661,32 @@ void GrimorHeistApp::HandleInteractions(float dt) {
     }
   }
 
+  // 3b. Cofre Lendário com Selo Abissal (exige Grimório de Estágio Arcano!)
+  if (Vector3Distance(pt->position, world_.AbyssalVault().position) < 4.2f &&
+      !world_.AbyssalVault().looted) {
+    auto &av = world_.AbyssalVault();
+    const GrimoireDef *ag = magic_.ActiveGrimoire(magicState_);
+    const bool isArcane = (ag && ag->isArcaneStage);
+    contextTitle_ = "COFRE LENDÁRIO — SELO ABISSAL";
+    contextAction_ =
+        isArcane ? "[E] Romper Selo Abissal (Arcano!)"
+                 : "Requer Estágio Arcano (Anti-Magia/Espacial/Escuridão)";
+    if (IsKeyPressed(KEY_E) && isArcane && role_ == PlayerRole::Outlaw) {
+      av.sealed = false;
+      av.looted = true;
+      world_.Vault().alarmActive = true;
+      saturationLevel_ = std::min(5, saturationLevel_ + 2);
+      inv_.markedEther += 4500;
+      if (const ItemDef *pg = db_.FindItem("forbidden_page"))
+        inv_.bag.TryAddItem(*pg, 1);
+      sfx_.PlayVaultBreak(ctx_->audio);
+      AddChat("[ARCANO]",
+              "Selo Abissal rompido com " + ag->displayName + "! +$4.500 Éter!",
+              Color{235, 55, 95, 255});
+      AddPopup("SELO ABISSAL ROMPIDO! +$4.500 Éter", Color{235, 65, 105, 255});
+    }
+  }
+
   // 4. Receptadores ($) espalhados por Vespera
   for (const auto &fp : world_.FencePositions()) {
     if (Vector3Distance(pt->position, fp) < 3.6f) {
@@ -675,6 +723,16 @@ void GrimorHeistApp::HandleInteractions(float dt) {
 
 void GrimorHeistApp::Update(engine::EngineContext &ctx, float dt) {
   elapsedSec_ += dt;
+  eclipseCountdownSec_ = std::max(0.0f, eclipseCountdownSec_ - dt);
+  if (eclipseCountdownSec_ <= 0.0f) {
+    const int bonus = profile_.TriggerCouncilEclipse(inv_, db_);
+    sfx_.PlayEclipseBell(ctx.audio);
+    SaveProfile();
+    AddChat("[ECLIPSE]",
+            "Eclipse do Conselho! +" + std::to_string(bonus) + " Essência!",
+            Color{235, 65, 95, 255});
+    eclipseCountdownSec_ = 10800.0f;
+  }
 
   // Atualiza popups
   for (size_t i = popups_.size(); i > 0; --i) {

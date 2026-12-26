@@ -113,6 +113,7 @@ void VesperaWorld::BuildDistrict(engine::Scene &scene,
   vault_.sealHp = 100.0f;
   vault_.remainingCanisters = 3;
   vault_.timerSec = 166.0f;
+  abyssalVault_ = AbyssalVaultState{};
 
   // 5. Esquadrão de Inquisidores patrulhando Vespera
   inquisitors_ = {
@@ -464,6 +465,28 @@ void VesperaWorld::SubmitSceneVisuals(engine::RenderingServer &renderer,
       const Vector3 cp{vault_.position.x + (c - 1) * 0.75f, 0.45f,
                        vault_.position.z};
       renderer.SubmitVfxBox({cp, {0.42f, 0.78f, 0.42f}, {75, 210, 255, 255}, false});
+    }
+
+    // Cofre Lendário com Selo Abissal (exige Estágio Arcano!)
+    const Color abCol = abyssalVault_.sealed ? Color{235, 25, 65, 255}
+                                             : Color{190, 95, 255, 255};
+    renderer.SubmitVfxRing(
+        {{abyssalVault_.position.x, 0.1f, abyssalVault_.position.z},
+         2.6f,
+         abCol,
+         30});
+    if (!abyssalVault_.looted) {
+      renderer.SubmitVfxOrb(
+          {{abyssalVault_.position.x, 1.35f, abyssalVault_.position.z},
+           0.42f,
+           abCol,
+           Color{20, 8, 18, 255},
+           0.55f});
+      renderer.SubmitPointLight(
+          {{abyssalVault_.position.x, 1.6f, abyssalVault_.position.z},
+           abCol,
+           12.0f,
+           1.5f});
     }
 
     // Receptadores ($) espalhados por Vespera

@@ -57,6 +57,13 @@ struct StreetLamp {
   Color color;
 };
 
+struct AbyssalVaultState {
+  Vector3 position{-18.0f, 0.0f, -26.0f};
+  bool sealed = true;
+  bool looted = false;
+  float channelProgress = 0.0f;
+};
+
 struct VaultState {
   Vector3 position{0.0f, 0.0f, -24.0f};
   bool sealed = true;
@@ -133,6 +140,8 @@ public:
 
   VaultState &Vault() { return vault_; }
   const VaultState &Vault() const { return vault_; }
+  AbyssalVaultState &AbyssalVault() { return abyssalVault_; }
+  const AbyssalVaultState &AbyssalVault() const { return abyssalVault_; }
   Vector3 FencePosition() const { return fencePos_; }
   std::vector<InquisitorUnit> &Inquisitors() { return inquisitors_; }
   const std::vector<InquisitorUnit> &Inquisitors() const {
@@ -157,6 +166,7 @@ private:
   std::vector<InquisitorUnit> inquisitors_;
   std::vector<RainDrop> rain_;
   VaultState vault_{};
+  AbyssalVaultState abyssalVault_{};
   Vector3 fencePos_{24.0f, 0.0f, 16.0f}; // Receptador Leste ($)
   std::vector<Vector3> fencePositions_{{24.0f, 0.0f, 16.0f}, {-22.0f, 0.0f, 12.0f}};
   Vector3 towerPortalPos_{0.0f, 0.0f, 22.0f};

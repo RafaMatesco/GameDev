@@ -1,0 +1,12 @@
+{
+  "id": "grimoire_darkness",
+  "displayName": "Grimório da Lâmina Umbral",
+  "attribute": "Darkness",
+  "seals": 4,
+  "isArcaneStage": true,
+  "soulbound": true,
+  "maxMana": 120.0,
+  "allowsManaSkin": true,
+  "emissiveColor": [145, 45, 225, 255],
+  "pages": ["dark_dimension_slash", "dark_cloak_wall", "dark_black_hole", "dark_shadow_step"]
+}

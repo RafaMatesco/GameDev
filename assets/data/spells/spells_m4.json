@@ -1,0 +1,65 @@
+{
+  "spells": [
+    {
+      "id": "dark_dimension_slash",
+      "displayName": "Corte Dimensional",
+      "attribute": "Darkness",
+      "form": "Attack",
+      "manaCost": 18.0,
+      "cooldownSec": 0.75,
+      "speed": 42.0,
+      "range": 52.0,
+      "radius": 0.65,
+      "damage": 34.0,
+      "durationSec": 2.0,
+      "nullifiable": false,
+      "antiMagicNullifier": true,
+      "emissiveColor": [145, 45, 225, 255]
+    },
+    {
+      "id": "dark_cloak_wall",
+      "displayName": "Manto das Sombras",
+      "attribute": "Darkness",
+      "form": "Creation",
+      "manaCost": 22.0,
+      "cooldownSec": 4.8,
+      "speed": 0.0,
+      "range": 7.5,
+      "radius": 2.8,
+      "damage": 14.0,
+      "durationSec": 10.0,
+      "nullifiable": true,
+      "emissiveColor": [110, 35, 195, 255]
+    },
+    {
+      "id": "dark_black_hole",
+      "displayName": "Buraco Negro",
+      "attribute": "Darkness",
+      "form": "Trap",
+      "manaCost": 26.0,
+      "cooldownSec": 6.5,
+      "speed": 0.0,
+      "range": 14.0,
+      "radius": 4.4,
+      "damage": 38.0,
+      "durationSec": 18.0,
+      "nullifiable": true,
+      "emissiveColor": [95, 20, 175, 255]
+    },
+    {
+      "id": "dark_shadow_step",
+      "displayName": "Passo Umbral",
+      "attribute": "Darkness",
+      "form": "Reinforcement",
+      "manaCost": 18.0,
+      "cooldownSec": 4.5,
+      "speed": 1.65,
+      "range": 0.0,
+      "radius": 1.6,
+      "damage": 0.0,
+      "durationSec": 4.5,
+      "nullifiable": true,
+      "emissiveColor": [175, 75, 245, 255]
+    }
+  ]
+}

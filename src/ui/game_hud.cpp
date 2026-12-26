@@ -734,10 +734,10 @@ void GameHud::DrawGrimoireOverlay(const HudContext &hctx,
                                   HudActions &out) const {
   DrawRectangle(0, 0, hctx.screenW, hctx.screenH, Color{6, 8, 14, 165});
   const Rectangle panel = engine::HudRenderer::ResolveAnchoredRect(
-      engine::UIAnchor::Center, 0, 0, 740, 500, hctx.screenW, hctx.screenH);
+      engine::UIAnchor::Center, 0, 0, 740, 560, hctx.screenW, hctx.screenH);
   engine::HudRenderer::DrawPanel(panel, kGlassBg, kManaViolet, 2.0f);
 
-  DrawText("TORRE DOS GRIMORIOS — 8 ATRIBUTOS (MARCO 2)",
+  DrawText("TORRE DOS GRIMORIOS — 9 ATRIBUTOS (3 ARCANOS)",
            static_cast<int>(panel.x + 20), static_cast<int>(panel.y + 14), 16,
            WHITE);
 
@@ -751,37 +751,39 @@ void GameHud::DrawGrimoireOverlay(const HudContext &hctx,
   const Vector2 mouse = GetMousePosition();
   const bool click = IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
 
-  // Grade 4x2 para todos os 8 Grimórios
+  // Grade 3x3 para todos os 9 Grimórios
   for (size_t i = 0; i < db.Grimoires().size(); ++i) {
     const auto &g = db.Grimoires()[i];
-    const int col = static_cast<int>(i % 4);
-    const int row = static_cast<int>(i / 4);
-    const Rectangle card{panel.x + 18.0f + col * 178.0f,
-                         panel.y + 48.0f + row * 212.0f, 168.0f, 200.0f};
+    const int col = static_cast<int>(i % 3);
+    const int row = static_cast<int>(i / 3);
+    const Rectangle card{panel.x + 18.0f + col * 238.0f,
+                         panel.y + 44.0f + row * 164.0f, 228.0f, 154.0f};
     const bool selected = (static_cast<int>(i) == magic.grimoireIndex);
     engine::HudRenderer::DrawPanel(card, Color{18, 20, 30, 232},
                                    selected ? kAccentLime : g.emissiveColor,
                                    selected ? 2.5f : 1.2f);
     DrawText(AttributeName(g.attribute), static_cast<int>(card.x + 10),
-             static_cast<int>(card.y + 10), 14, g.emissiveColor);
+             static_cast<int>(card.y + 8), 14, g.emissiveColor);
     char sealBuf[32];
     std::snprintf(sealBuf, sizeof(sealBuf), "%d Selos%s", g.seals,
-                  g.isArcaneStage ? " (Arcano)" : "");
-    DrawText(sealBuf, static_cast<int>(card.x + 10),
-             static_cast<int>(card.y + 28), 10, Color{200, 210, 225, 255});
+                  g.isArcaneStage ? " [ARCANO]" : "");
+    DrawText(sealBuf, static_cast<int>(card.x + 102),
+             static_cast<int>(card.y + 10), 10,
+             g.isArcaneStage ? Color{245, 85, 110, 255}
+                             : Color{200, 210, 225, 255});
 
     for (int p = 0; p < 4; ++p) {
       if (const SpellDef *sp = db.FindSpell(g.pages[static_cast<size_t>(p)])) {
-        char pl[32];
-        std::snprintf(pl, sizeof(pl), "%d. %.15s", p + 1,
+        char pl[36];
+        std::snprintf(pl, sizeof(pl), "%d. %.20s", p + 1,
                       sp->displayName.c_str());
         DrawText(pl, static_cast<int>(card.x + 10),
-                 static_cast<int>(card.y + 50 + p * 26), 11, WHITE);
+                 static_cast<int>(card.y + 32 + p * 21), 11, WHITE);
       }
     }
 
     if (engine::HudRenderer::DrawButton(
-            {card.x + 10, card.y + card.height - 30, card.width - 20, 22},
+            {card.x + 10, card.y + card.height - 26, card.width - 20, 20},
             selected ? "EQUIPADO" : "EQUIPAR", 11,
             selected ? Color{40, 80, 45, 230} : Color{28, 32, 48, 230},
             kGlassBgHover, g.emissiveColor, WHITE, mouse, click)) {
