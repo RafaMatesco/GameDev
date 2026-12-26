@@ -40,17 +40,28 @@ bool GrimorHeistApp::OnInit(engine::EngineContext &ctx) {
     inv_.equipment.boundGrimoireId = g->id;
   }
 
-  // Itens iniciais de demonstração na Bolsa, Bolso Selado e Baú do Veículo
-  if (const ItemDef *it = db_.FindItem("runic_ring"))
-    inv_.bag.TryAddItem(*it, 2);
-  if (const ItemDef *it = db_.FindItem("mana_potion"))
-    inv_.bag.TryAddItem(*it, 3);
-  if (const ItemDef *it = db_.FindItem("forbidden_page"))
-    inv_.bag.TryAddItem(*it, 1);
-  if (const ItemDef *it = db_.FindItem("seal_catalyst"))
-    inv_.sealedPouch.TryAddItem(*it, 1);
-  if (const ItemDef *it = db_.FindItem("ether_vial"))
-    inv_.vehicleTrunk.TryAddItem(*it, 2);
+  // Carrega save.json se existir (Estágios 9->0, Banco, Grimório, Runas, Bolso Selado)
+  if (profile_.Load(gameRoot_ / "save.json", inv_, db_)) {
+    for (size_t i = 0; i < db_.Grimoires().size(); ++i) {
+      if (db_.Grimoires()[i].id == profile_.boundGrimoireId) {
+        magic_.EquipGrimoire(magicState_, static_cast<int>(i));
+        break;
+      }
+    }
+    magicState_.slotRunes = profile_.slotRunes;
+  } else {
+    // Itens iniciais de demonstração no primeiro boot
+    if (const ItemDef *it = db_.FindItem("runic_ring"))
+      inv_.bag.TryAddItem(*it, 2);
+    if (const ItemDef *it = db_.FindItem("mana_potion"))
+      inv_.bag.TryAddItem(*it, 3);
+    if (const ItemDef *it = db_.FindItem("forbidden_page"))
+      inv_.bag.TryAddItem(*it, 1);
+    if (const ItemDef *it = db_.FindItem("seal_catalyst"))
+      inv_.sealedPouch.TryAddItem(*it, 1);
+    if (const ItemDef *it = db_.FindItem("ether_vial"))
+      inv_.vehicleTrunk.TryAddItem(*it, 2);
+  }
 
   world_.BuildDistrict(scene_, playerEnt_, vehicleEnt_);
 
@@ -85,6 +96,8 @@ void GrimorHeistApp::ProcessInput(engine::EngineContext &ctx, float) {
     if (IsAnyMenuOpen()) {
       inventoryOpen_ = false;
       grimoireScreenOpen_ = false;
+      runographerOpen_ = false;
+      bankOpen_ = false;
       helpOpen_ = false;
     } else {
       ctx.RequestQuit();
@@ -95,17 +108,30 @@ void GrimorHeistApp::ProcessInput(engine::EngineContext &ctx, float) {
   if (IsKeyPressed(KEY_TAB)) {
     inventoryOpen_ = !inventoryOpen_;
     grimoireScreenOpen_ = false;
+    runographerOpen_ = false;
+    bankOpen_ = false;
     helpOpen_ = false;
   }
   if (IsKeyPressed(KEY_B)) {
     grimoireScreenOpen_ = !grimoireScreenOpen_;
     inventoryOpen_ = false;
+    runographerOpen_ = false;
+    bankOpen_ = false;
+    helpOpen_ = false;
+  }
+  if (IsKeyPressed(KEY_R)) {
+    runographerOpen_ = !runographerOpen_;
+    inventoryOpen_ = false;
+    grimoireScreenOpen_ = false;
+    bankOpen_ = false;
     helpOpen_ = false;
   }
   if (IsKeyPressed(KEY_K)) {
     helpOpen_ = !helpOpen_;
     inventoryOpen_ = false;
     grimoireScreenOpen_ = false;
+    runographerOpen_ = false;
+    bankOpen_ = false;
   }
 
   const bool wantLock = !IsAnyMenuOpen();
@@ -157,19 +183,18 @@ void GrimorHeistApp::ProcessInput(engine::EngineContext &ctx, float) {
     magic_.ToggleManaSkin(magicState_);
   }
 
-  // Rendição (Q)
-  if (IsKeyPressed(KEY_Q) && role_ == PlayerRole::Outlaw && !inVehicle_) {
-    surrendered_ = !surrendered_;
-    if (surrendered_) {
-      const int lost = inv_.LoseBagLootOnSurrender(db_);
-      saturationLevel_ = 0;
-      bountyCount_ = 0;
-      world_.Vault().alarmActive = false;
-      AddChat("[RENDIÇÃO]",
-              "Mãos ao alto! Saque da bolsa confiscado ($" +
-                  std::to_string(lost) + "). Grimório e Bolso Selado intactos.",
-              Color{245, 200, 75, 255});
-    }
+  // Rendição (Q) -> envia ao Claustro de Contenção com Selo Grau I (ruptura rápida!)
+  if (IsKeyPressed(KEY_Q) && role_ == PlayerRole::Outlaw && !inVehicle_ &&
+      world_.ActiveZone() == WorldZone::Vespera) {
+    const int lost = inv_.LoseBagLootOnSurrender(db_);
+    saturationLevel_ = 0;
+    bountyCount_ = 0;
+    AddChat("[RENDIÇÃO]",
+            "Mãos ao alto! Saque confiscado ($" + std::to_string(lost) +
+                "). Enviado ao Claustro (Selo Grau I).",
+            Color{245, 200, 75, 255});
+    EnterCloister(1);
+    return;
   }
 
   // Seleção de slots da hotbar (1-6)
@@ -193,13 +218,14 @@ void GrimorHeistApp::ProcessInput(engine::EngineContext &ctx, float) {
   camPitchDeg_ = std::clamp(camPitchDeg_ - md.y * 0.14f, -65.0f, 65.0f);
   aiming_ = IsMouseButtonDown(MOUSE_BUTTON_RIGHT);
 
-  // Conjurar feitiço ativo (LMB ou teclas 1-4 se Fora-da-Lei)
+  // Conjurar feitiço ativo (LMB)
   const bool castPressed = IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
-  if (castPressed && !inVehicle_ && !surrendered_) {
+  if (castPressed && !inVehicle_ && !surrendered_ &&
+      world_.ActiveZone() == WorldZone::Vespera) {
     if (role_ == PlayerRole::Citizen) {
       AddChat("[AVISO]", "Ative o Véu ([J]) para conjurar em Vespera!",
               Color{255, 200, 80, 255});
-    } else if (const auto *pt = scene_.Get<engine::Transform3D>(playerEnt_)) {
+    } else if (auto *pt = scene_.Get<engine::Transform3D>(playerEnt_)) {
       const Vector3 aimDir =
           Vector3Normalize(Vector3Subtract(camera_.target, camera_.position));
       const Vector3 castOrigin =
@@ -208,6 +234,10 @@ void GrimorHeistApp::ProcessInput(engine::EngineContext &ctx, float) {
       MagicStepReport rep{};
       if (magic_.CastPlayerSlot(magicState_, activeHotbarSlot_, castOrigin,
                                 aimDir, pt->position, rep)) {
+        if (rep.spatialTeleported) {
+          pt->position = rep.teleportTarget;
+          AddPopup("PORTAL ESPACIAL!", Color{95, 245, 255, 255});
+        }
         if (rep.nullifiedCount > 0) {
           AddPopup("ANTI-MAGIA: " + std::to_string(rep.nullifiedCount) +
                        " magia(s) anulada(s)!",
@@ -275,14 +305,142 @@ void GrimorHeistApp::FixedUpdate(engine::EngineContext &ctx, float fixedDt) {
   }
 }
 
+void GrimorHeistApp::SaveProfile() {
+  profile_.magicStage = inv_.magicStage;
+  profile_.essenceXp = inv_.essenceXp;
+  profile_.purifiedEther = inv_.purifiedEther;
+  profile_.boundGrimoireId = inv_.equipment.boundGrimoireId;
+  profile_.slotRunes = magicState_.slotRunes;
+  profile_.Save(gameRoot_ / "save.json", inv_);
+}
+
+void GrimorHeistApp::EnterCloister(int sealGrade) {
+  inVehicle_ = false;
+  surrendered_ = false;
+  role_ = PlayerRole::Citizen;
+  magic_.Reset();
+  ctx_->physics.ClearWorld();
+  world_.BuildContainmentCloister(scene_, playerEnt_, sealGrade);
+  vehicleEnt_ = {};
+  SaveProfile();
+}
+
+void GrimorHeistApp::EnterGrimoireTower() {
+  inVehicle_ = false;
+  surrendered_ = false;
+  role_ = PlayerRole::Citizen;
+  magic_.Reset();
+  ctx_->physics.ClearWorld();
+  world_.BuildGrimoireTower(scene_, playerEnt_);
+  vehicleEnt_ = {};
+  AddChat("[TORRE]", "Bem-vindo à Torre dos Grimórios (Hub Seguro).",
+          Color{195, 145, 255, 255});
+}
+
+void GrimorHeistApp::ReturnToVespera() {
+  inVehicle_ = false;
+  surrendered_ = false;
+  role_ = PlayerRole::Citizen;
+  magic_.Reset();
+  ctx_->physics.ClearWorld();
+  world_.BuildDistrict(scene_, playerEnt_, vehicleEnt_);
+  SaveProfile();
+  AddChat("[VESPERA]", "Você retornou às ruas sombrias de Vespera.",
+          Color{130, 210, 255, 255});
+}
+
 void GrimorHeistApp::HandleInteractions(float dt) {
   contextTitle_.clear();
   contextAction_.clear();
   world_.Vault().channeling = false;
 
   const auto *pt = scene_.Get<engine::Transform3D>(playerEnt_);
+  if (!pt)
+    return;
+
+  // --- ZONA: CLAUSTRO DE CONTENÇÃO (Ruptura de Selo ativa + Runógrafo)
+  if (world_.ActiveZone() == WorldZone::ContainmentCloister) {
+    auto &cl = world_.Cloister();
+    for (auto &frag : cl.fragments) {
+      if (frag.collected)
+        continue;
+      if (Vector3Distance(pt->position, frag.position) < 2.6f) {
+        contextTitle_ = "FRAGMENTO DE MANA";
+        contextAction_ = "[E] Drenar Runa de Ruptura";
+        if (IsKeyPressed(KEY_E)) {
+          frag.collected = true;
+          ++cl.runesCollected;
+          AddPopup("Runa drenada (" + std::to_string(cl.runesCollected) + "/" +
+                       std::to_string(cl.runesRequired) + ")",
+                   Color{90, 230, 255, 255});
+        }
+        return;
+      }
+    }
+    if (Vector3Distance(pt->position, cl.pillarPos) < 3.4f) {
+      contextTitle_ = "PILAR DE CONTENÇÃO";
+      contextAction_ = (cl.runesCollected >= cl.runesRequired)
+                           ? "[E] Romper Selo e Sair!"
+                           : "Colete mais runas no salão";
+      if (IsKeyPressed(KEY_E) && cl.runesCollected >= cl.runesRequired) {
+        ++profile_.sealedBreaksCompleted;
+        const int lv = profile_.AddEssence(180);
+        inv_.magicStage = profile_.magicStage;
+        inv_.essenceXp = profile_.essenceXp;
+        if (lv > 0)
+          AddPopup("ESTÁGIO DE MAGIA -> Estágio " + std::to_string(inv_.magicStage),
+                   Color{210, 120, 255, 255});
+        AddPopup("SELO ROMPIDO! Liberdade restaurada!", Color{165, 235, 75, 255});
+        ReturnToVespera();
+      }
+      return;
+    }
+    if (Vector3Distance(pt->position, cl.runographerPos) < 3.2f) {
+      contextTitle_ = "NPC RUNÓGRAFO";
+      contextAction_ = "[E] Mana Method / Fiança";
+      if (IsKeyPressed(KEY_E))
+        runographerOpen_ = true;
+      return;
+    }
+    return;
+  }
+
+  // --- ZONA: TORRE DOS GRIMÓRIOS (Hub Seguro)
+  if (world_.ActiveZone() == WorldZone::GrimoireTower) {
+    if (Vector3Distance(pt->position, world_.BankPos()) < 3.2f) {
+      contextTitle_ = "BANCO DA TORRE";
+      contextAction_ = "[E] Depositar / Sacar Éter";
+      if (IsKeyPressed(KEY_E))
+        bankOpen_ = true;
+      return;
+    }
+    if (Vector3Distance(pt->position, world_.LecternPos()) < 3.2f) {
+      contextTitle_ = "PEDESTAL DOS GRIMÓRIOS";
+      contextAction_ = "[E] Trocar Grimório (8 Atributos)";
+      if (IsKeyPressed(KEY_E))
+        grimoireScreenOpen_ = true;
+      return;
+    }
+    if (Vector3Distance(pt->position, world_.Cloister().runographerPos) < 3.2f) {
+      contextTitle_ = "RUNÓGRAFO";
+      contextAction_ = "[E] Mana Method / Cosméticos";
+      if (IsKeyPressed(KEY_E))
+        runographerOpen_ = true;
+      return;
+    }
+    if (Vector3Distance(pt->position, world_.TowerPortalPos()) < 3.2f) {
+      contextTitle_ = "PORTAL DE VESPERA";
+      contextAction_ = "[E] Sair para a Cidade";
+      if (IsKeyPressed(KEY_E))
+        ReturnToVespera();
+      return;
+    }
+    return;
+  }
+
+  // --- ZONA: VESPERA
   const auto *vt = scene_.Get<engine::Transform3D>(vehicleEnt_);
-  if (!pt || !vt)
+  if (!vt)
     return;
 
   // 1. Sair do veículo
@@ -298,6 +456,16 @@ void GrimorHeistApp::HandleInteractions(float dt) {
     return;
   }
 
+  // Portal da Torre dos Grimórios (Hub Seguro)
+  if (Vector3Distance(pt->position, world_.TowerPortalPos()) < 3.2f) {
+    contextTitle_ = "TORRE DOS GRIMÓRIOS";
+    contextAction_ = "[E] Entrar no Hub Seguro";
+    if (IsKeyPressed(KEY_E)) {
+      EnterGrimoireTower();
+      return;
+    }
+  }
+
   // 2. Entrar no veículo
   if (Vector3Distance(pt->position, vt->position) < 3.5f) {
     contextTitle_ = "FUKUROU RUNIC";
@@ -309,7 +477,7 @@ void GrimorHeistApp::HandleInteractions(float dt) {
     }
   }
 
-  // 3. Cofre do Empório (canalizar para quebrar selo ou pegar Cilindro de Mana Bruta)
+  // 3. Cofre do Empório
   if (Vector3Distance(pt->position, world_.Vault().position) < 4.2f) {
     auto &v = world_.Vault();
     if (v.sealed) {
@@ -355,32 +523,36 @@ void GrimorHeistApp::HandleInteractions(float dt) {
     }
   }
 
-  // 4. Receptador ($): vender Éter Marcado e itens de saque
-  if (Vector3Distance(pt->position, world_.FencePosition()) < 3.6f) {
-    contextTitle_ = "RECEPTADOR ($)";
-    contextAction_ = "[E] Vender Saque & Éter Marcado";
-    if (IsKeyPressed(KEY_E)) {
-      const int bagVal = inv_.bag.TotalValue(db_);
-      const int cargoVal = inv_.vehicleCargo.TotalValue(db_);
-      const int total = inv_.markedEther + bagVal + cargoVal;
-      if (total > 0) {
-        const int payout = static_cast<int>(total * 0.85f);
-        inv_.purifiedEther += payout;
-        inv_.essenceXp += payout / 10;
-        inv_.markedEther = 0;
-        inv_.bag.Clear();
-        inv_.vehicleCargo.Clear();
-        saturationLevel_ = 0;
-        if (inv_.essenceXp >= 400 && inv_.magicStage > 0) {
-          inv_.essenceXp -= 400;
-          --inv_.magicStage;
-          AddPopup("ESTÁGIO DE MAGIA -> Estágio " +
-                       std::to_string(inv_.magicStage) + "!",
-                   Color{210, 120, 255, 255});
+  // 4. Receptadores ($) espalhados por Vespera
+  for (const auto &fp : world_.FencePositions()) {
+    if (Vector3Distance(pt->position, fp) < 3.6f) {
+      contextTitle_ = "RECEPTADOR ($)";
+      contextAction_ = "[E] Vender Saque & Éter Marcado";
+      if (IsKeyPressed(KEY_E)) {
+        const int bagVal = inv_.bag.TotalValue(db_);
+        const int cargoVal = inv_.vehicleCargo.TotalValue(db_);
+        const int total = inv_.markedEther + bagVal + cargoVal;
+        if (total > 0) {
+          const int payout = static_cast<int>(total * 0.85f);
+          inv_.purifiedEther += payout;
+          const int lv = profile_.AddEssence(payout / 8);
+          inv_.magicStage = profile_.magicStage;
+          inv_.essenceXp = profile_.essenceXp;
+          inv_.markedEther = 0;
+          inv_.bag.Clear();
+          inv_.vehicleCargo.Clear();
+          saturationLevel_ = 0;
+          if (lv > 0) {
+            AddPopup("ESTÁGIO DE MAGIA -> Estágio " +
+                         std::to_string(inv_.magicStage) + "!",
+                     Color{210, 120, 255, 255});
+          }
+          AddPopup("+" + std::to_string(payout) + " Éter Purificado",
+                   Color{75, 245, 145, 255});
+          SaveProfile();
         }
-        AddPopup("+" + std::to_string(payout) + " Éter Purificado",
-                 Color{75, 245, 145, 255});
       }
+      break;
     }
   }
 }
@@ -428,14 +600,15 @@ void GrimorHeistApp::Update(engine::EngineContext &ctx, float dt) {
     if (playerHp_ <= 0.0f) {
       playerHp_ = playerMaxHp_;
       inv_.OnDeathClearVulnerable();
+      const int grade = (bountyCount_ >= 3) ? 3 : 2;
       saturationLevel_ = 0;
       bountyCount_ = 0;
-      role_ = PlayerRole::Citizen;
-      if (auto *ptMut = scene_.Get<engine::Transform3D>(playerEnt_))
-        ptMut->position = {0.0f, 0.5f, 10.0f};
       AddChat("[CAPTURA]",
-              "Você caiu! Grimório vinculado e Bolso Selado preservados.",
+              "Você caiu! Enviado ao Claustro (Selo Grau " +
+                  std::to_string(grade) + "). Grimório e Bolso Selado intactos.",
               Color{245, 85, 95, 255});
+      EnterCloister(grade);
+      return;
     }
   }
 
@@ -500,8 +673,11 @@ void GrimorHeistApp::Render(engine::EngineContext &ctx, float) {
   ctx.renderer.BeginScene(camera_, Color{10, 12, 20, 255}, sw, sh);
 
   world_.SubmitSceneVisuals(ctx.renderer, scene_, playerEnt_, vehicleEnt_,
-                            inVehicle_, firstPerson_, role_, surrendered_);
-  magic_.SubmitVisuals(ctx.renderer, magicState_, playerPos, firstPerson_);
+                            inVehicle_, firstPerson_, role_, surrendered_,
+                            profile_.cloakStyleIdx);
+  if (world_.ActiveZone() != WorldZone::ContainmentCloister) {
+    magic_.SubmitVisuals(ctx.renderer, magicState_, playerPos, firstPerson_);
+  }
 
   ctx.renderer.ExecuteScenePasses();
   ctx.renderer.EndPostProcess();
@@ -532,8 +708,14 @@ void GrimorHeistApp::RenderOverlay(engine::EngineContext &) {
   hctx.activeHotbarSlot = activeHotbarSlot_;
   hctx.inventoryOpen = inventoryOpen_;
   hctx.grimoireScreenOpen = grimoireScreenOpen_;
+  hctx.runographerOpen = runographerOpen_;
+  hctx.bankOpen = bankOpen_;
   hctx.helpOpen = helpOpen_;
   hctx.vehicleTabCargo = vehicleTabCargo_;
+  hctx.bankEther = profile_.bankEther;
+  hctx.essenceXp = profile_.essenceXp;
+  hctx.nextStageEssence = profile_.EssenceForNextStage();
+  hctx.cloakStyleIdx = profile_.cloakStyleIdx;
   hctx.contextTitle = contextTitle_;
   hctx.contextAction = contextAction_;
   hctx.showSurrenderPrompt =
@@ -555,12 +737,47 @@ void GrimorHeistApp::RenderOverlay(engine::EngineContext &) {
     if (const GrimoireDef *g = magic_.ActiveGrimoire(magicState_)) {
       inv_.equipment.boundGrimoireId = g->id;
       AddChat("[GRIMÓRIO]", "Equipado: " + g->displayName, g->emissiveColor);
+      SaveProfile();
     }
     grimoireScreenOpen_ = false;
+  }
+  if (act.assignRuneSlot >= 0 && act.assignRuneSlot < 4) {
+    magicState_.slotRunes[static_cast<size_t>(act.assignRuneSlot)] =
+        act.assignRuneId;
+    SaveProfile();
+  }
+  if (act.setCloakStyleIdx >= 0) {
+    profile_.cloakStyleIdx = act.setCloakStyleIdx;
+    SaveProfile();
+  }
+  if (act.payCloisterBail &&
+      world_.ActiveZone() == WorldZone::ContainmentCloister) {
+    const int cost = world_.Cloister().bailCostEther;
+    if (inv_.purifiedEther >= cost) {
+      inv_.purifiedEther -= cost;
+      runographerOpen_ = false;
+      AddPopup("Fiança paga ($" + std::to_string(cost) + ")!",
+               Color{165, 235, 75, 255});
+      ReturnToVespera();
+    } else {
+      AddPopup("Éter insuficiente para fiança!", Color{245, 75, 85, 255});
+    }
+  }
+  if (act.bankDelta > 0) {
+    const int amt = std::min(act.bankDelta, inv_.purifiedEther);
+    inv_.purifiedEther -= amt;
+    profile_.bankEther += amt;
+    SaveProfile();
+  } else if (act.bankDelta < 0) {
+    const int amt = std::min(-act.bankDelta, profile_.bankEther);
+    profile_.bankEther -= amt;
+    inv_.purifiedEther += amt;
+    SaveProfile();
   }
 }
 
 void GrimorHeistApp::OnShutdown(engine::EngineContext &ctx) {
+  SaveProfile();
   ctx.window.SetCursorLocked(false);
   magic_.Reset();
 }

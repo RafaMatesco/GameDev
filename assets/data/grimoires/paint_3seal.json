@@ -1,0 +1,12 @@
+{
+  "id": "grimoire_paint",
+  "displayName": "Grimório da Tinta Espectral",
+  "attribute": "Paint",
+  "seals": 3,
+  "isArcaneStage": false,
+  "soulbound": true,
+  "maxMana": 115.0,
+  "allowsManaSkin": true,
+  "emissiveColor": [255, 65, 205, 255],
+  "pages": ["paint_splash", "paint_neon_wall", "paint_snare_canvas", "paint_vivid_rush"]
+}

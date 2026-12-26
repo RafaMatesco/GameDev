@@ -18,6 +18,8 @@ struct ActiveMagicEntity {
   MagicAttribute attribute = MagicAttribute::Fire;
   bool fromPlayer = true;
   bool nullifiable = true;
+  bool homing = false;
+  bool pierce = false;
   Vector3 position{0, 0, 0};
   Vector3 velocity{0, 0, 0};
   Vector3 forward{0, 0, 1};
@@ -51,8 +53,9 @@ struct PlayerMagicState {
   float speedMultiplier = 1.0f;
   float reinforcementTimer = 0.0f;
 
-  // Cooldowns dos 4 slots do Grimório
+  // Cooldowns dos 4 slots do Grimório + Runa Mana Method acoplada por slot
   std::array<float, 4> slotCooldowns{0, 0, 0, 0};
+  std::array<std::string, 4> slotRunes{};
 
   // Posição suavizada do Grimório flutuante
   Vector3 floatingGrimoirePos{0, 1.5f, 0};
@@ -65,6 +68,8 @@ struct MagicStepReport {
   int inquisitorsHit = 0;
   float vaultSealDamage = 0.0f;
   bool gravityAppliedToVehicle = false;
+  bool spatialTeleported = false;
+  Vector3 teleportTarget{0, 0, 0};
 };
 
 class MagicSystem {

@@ -3,6 +3,7 @@
 #include "../data/game_database.h"
 #include "../inventory/inventory_system.h"
 #include "../magic/magic_system.h"
+#include "../progression/save_system.h"
 #include "../ui/game_hud.h"
 #include "../world/vespera_world.h"
 
@@ -30,10 +31,15 @@ public:
 private:
   void UpdateCamera(float dt);
   void HandleInteractions(float dt);
+  void EnterCloister(int sealGrade);
+  void EnterGrimoireTower();
+  void ReturnToVespera();
+  void SaveProfile();
   void AddChat(const std::string &tag, const std::string &msg, Color col);
   void AddPopup(const std::string &msg, Color col);
   bool IsAnyMenuOpen() const {
-    return inventoryOpen_ || grimoireScreenOpen_ || helpOpen_;
+    return inventoryOpen_ || grimoireScreenOpen_ || runographerOpen_ ||
+           bankOpen_ || helpOpen_;
   }
 
   std::filesystem::path gameRoot_;
@@ -46,6 +52,7 @@ private:
   MagicSystem magic_;
   PlayerMagicState magicState_{};
   PlayerInventoryState inv_{};
+  PersistentProfile profile_{};
   VesperaWorld world_;
   GameHud hud_;
 
@@ -71,6 +78,8 @@ private:
   // Menus
   bool inventoryOpen_ = false;
   bool grimoireScreenOpen_ = false;
+  bool runographerOpen_ = false;
+  bool bankOpen_ = false;
   bool helpOpen_ = false;
   bool vehicleTabCargo_ = false;
   bool cursorLocked_ = false;

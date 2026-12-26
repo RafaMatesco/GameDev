@@ -11,6 +11,7 @@ namespace grimor {
 void VesperaWorld::BuildDistrict(engine::Scene &scene,
                                  engine::Entity &outPlayer,
                                  engine::Entity &outVehicle) {
+  zone_ = WorldZone::Vespera;
   scene.Clear();
   blocks_.clear();
   lamps_.clear();
@@ -129,6 +130,134 @@ void VesperaWorld::BuildDistrict(engine::Scene &scene,
          (static_cast<float>(std::rand()) / RAND_MAX - 0.5f) * 55.0f},
         16.0f + (static_cast<float>(std::rand()) / RAND_MAX) * 8.0f});
   }
+}
+
+void VesperaWorld::BuildContainmentCloister(engine::Scene &scene,
+                                            engine::Entity &outPlayer,
+                                            int sealGrade) {
+  zone_ = WorldZone::ContainmentCloister;
+  scene.Clear();
+  blocks_.clear();
+  lamps_.clear();
+  inquisitors_.clear();
+  rain_.clear();
+
+  // Átrio gótico de 2 andares (fiel à Img 2: salão amplo + passarelas superiores)
+  auto addSolid = [&](const char *name, Vector3 center, Vector3 size,
+                      Color col, bool trim, Color trimCol) {
+    engine::Entity e = scene.Create(name);
+    scene.Add<engine::Transform3D>(e, engine::Transform3D{center, {}, {1, 1, 1}});
+    engine::Collider c;
+    c.shape = static_cast<int>(engine::ColliderShape::Box);
+    c.size = size;
+    c.layer = 1;
+    c.mask = -1;
+    scene.Add<engine::Collider>(e, c);
+    blocks_.push_back({center, size, col, trim, trimCol});
+  };
+
+  addSolid("Cloister_Floor", {0, -0.5f, 0}, {36, 1, 36}, {22, 24, 32, 255}, false, {});
+  addSolid("Wall_N", {0, 5, -18}, {36, 10, 1}, {24, 24, 34, 255}, true, {235, 55, 75, 255});
+  addSolid("Wall_S", {0, 5, 18}, {36, 10, 1}, {24, 24, 34, 255}, false, {});
+  addSolid("Wall_W", {-18, 5, 0}, {1, 10, 36}, {24, 24, 34, 255}, true, {95, 165, 255, 255});
+  addSolid("Wall_E", {18, 5, 0}, {1, 10, 36}, {24, 24, 34, 255}, true, {95, 165, 255, 255});
+
+  // Passarelas do 2º andar (anel superior)
+  addSolid("Catwalk_W", {-14, 4.5f, 0}, {5, 0.5f, 32}, {32, 34, 46, 255}, true, {210, 60, 80, 255});
+  addSolid("Catwalk_E", {14, 4.5f, 0}, {5, 0.5f, 32}, {32, 34, 46, 255}, true, {210, 60, 80, 255});
+  addSolid("Catwalk_N", {0, 4.5f, -14}, {32, 0.5f, 5}, {32, 34, 46, 255}, true, {210, 60, 80, 255});
+
+  // Pilares centrais e mesas do átrio
+  addSolid("Pillar_Center", {0, 2.5f, -10}, {1.6f, 5.0f, 1.6f}, {36, 28, 46, 255}, true, {235, 65, 95, 255});
+  addSolid("Table_1", {5.5f, 0.45f, -2.0f}, {4.5f, 0.9f, 1.6f}, {34, 38, 48, 255}, false, {});
+  addSolid("Table_2", {5.5f, 0.45f, 4.0f}, {4.5f, 0.9f, 1.6f}, {34, 38, 48, 255}, false, {});
+
+  lamps_ = {
+      {{-9, 4.2f, -4}, {180, 110, 255, 255}},
+      {{0, 4.8f, -10}, {245, 55, 85, 255}},
+      {{8, 4.8f, 2}, {95, 185, 255, 255}},
+      {{-8, 4.8f, 8}, {95, 185, 255, 255}},
+  };
+
+  cloister_ = CloisterState{};
+  cloister_.sealGrade = std::clamp(sealGrade, 1, 3);
+  cloister_.runesRequired = 2 + cloister_.sealGrade; // Grau I=3, II=4, III=5
+  cloister_.runesCollected = 0;
+  cloister_.bailCostEther = 800 * cloister_.sealGrade;
+  cloister_.runographerPos = {-9.0f, 0.0f, -4.0f};
+  cloister_.pillarPos = {0.0f, 0.0f, -10.0f};
+  cloister_.fragments = {
+      {{-11.0f, 0.6f, 7.0f}, false},
+      {{10.5f, 0.6f, 8.0f}, false},
+      {{11.0f, 0.6f, -9.0f}, false},
+      {{-11.5f, 0.6f, -11.0f}, false},
+      {{0.0f, 0.6f, 11.0f}, false},
+  };
+
+  outPlayer = scene.Create("Jogador");
+  scene.Add<engine::Transform3D>(
+      outPlayer, engine::Transform3D{{0.0f, 0.5f, 8.0f}, {0, 180.0f, 0}, {1, 1, 1}});
+  engine::CharacterController cc;
+  cc.radius = 0.38f;
+  cc.height = 1.75f;
+  cc.layer = 2;
+  cc.mask = -1;
+  scene.Add<engine::CharacterController>(outPlayer, cc);
+}
+
+void VesperaWorld::BuildGrimoireTower(engine::Scene &scene,
+                                      engine::Entity &outPlayer) {
+  zone_ = WorldZone::GrimoireTower;
+  scene.Clear();
+  blocks_.clear();
+  lamps_.clear();
+  inquisitors_.clear();
+  rain_.clear();
+
+  auto addSolid = [&](const char *name, Vector3 center, Vector3 size,
+                      Color col, bool trim, Color trimCol) {
+    engine::Entity e = scene.Create(name);
+    scene.Add<engine::Transform3D>(e, engine::Transform3D{center, {}, {1, 1, 1}});
+    engine::Collider c;
+    c.shape = static_cast<int>(engine::ColliderShape::Box);
+    c.size = size;
+    c.layer = 1;
+    c.mask = -1;
+    scene.Add<engine::Collider>(e, c);
+    blocks_.push_back({center, size, col, trim, trimCol});
+  };
+
+  addSolid("Tower_Floor", {0, -0.5f, 0}, {28, 1, 28}, {20, 22, 34, 255}, false, {});
+  addSolid("Wall_N", {0, 5, -14}, {28, 10, 1}, {24, 24, 40, 255}, true, {140, 110, 255, 255});
+  addSolid("Wall_S", {0, 5, 14}, {28, 10, 1}, {24, 24, 40, 255}, true, {80, 220, 255, 255});
+  addSolid("Wall_W", {-14, 5, 0}, {1, 10, 28}, {24, 24, 40, 255}, false, {});
+  addSolid("Wall_E", {14, 5, 0}, {1, 10, 28}, {24, 24, 40, 255}, false, {});
+
+  // Pedestal do Grimório, Cofre do Banco e Estação do Runógrafo
+  addSolid("Lectern", {0, 0.6f, -10}, {1.4f, 1.2f, 1.4f}, {36, 30, 56, 255}, true, {195, 95, 255, 255});
+  addSolid("Bank_Vault", {-6, 1.0f, -8}, {2.2f, 2.0f, 1.6f}, {28, 38, 42, 255}, true, {75, 240, 165, 255});
+
+  lamps_ = {
+      {{0, 4.2f, -10}, {190, 95, 255, 255}},
+      {{-6, 4.0f, -8}, {75, 240, 165, 255}},
+      {{6, 4.0f, -8}, {80, 195, 255, 255}},
+      {{0, 4.0f, 10}, {95, 245, 255, 255}},
+  };
+
+  cloister_.runographerPos = {6.0f, 0.0f, -8.0f};
+  bankPos_ = {-6.0f, 0.0f, -8.0f};
+  lecternPos_ = {0.0f, 0.0f, -10.0f};
+  towerPortalPos_ = {0.0f, 0.0f, 10.5f};
+
+  outPlayer = scene.Create("Jogador");
+  scene.Add<engine::Transform3D>(
+      outPlayer, engine::Transform3D{{0.0f, 0.5f, 6.0f}, {0, 180.0f, 0}, {1, 1, 1}});
+  engine::CharacterController cc;
+  cc.radius = 0.38f;
+  cc.height = 1.75f;
+  cc.layer = 2;
+  cc.mask = -1;
+  scene.Add<engine::CharacterController>(outPlayer, cc);
 }
 
 void VesperaWorld::SyncInquisitorBuffers(std::vector<Vector3> &positions,
@@ -250,9 +379,9 @@ void VesperaWorld::SubmitSceneVisuals(engine::RenderingServer &renderer,
                                       engine::Entity playerEnt,
                                       engine::Entity vehicleEnt,
                                       bool inVehicle, bool firstPerson,
-                                      PlayerRole role,
-                                      bool surrendered) const {
-  // Prédios góticos escuros + linhas rúnicas neon
+                                      PlayerRole role, bool surrendered,
+                                      int cloakStyleIdx) const {
+  // Prédios/estruturas + linhas rúnicas neon
   for (const auto &b : blocks_) {
     renderer.SubmitVfxBox({b.center, b.size, b.color, false});
     if (b.emissiveTrim) {
@@ -264,49 +393,80 @@ void VesperaWorld::SubmitSceneVisuals(engine::RenderingServer &renderer,
     }
   }
 
-  // Postes rúnicos + luzes pontuais (culling automático para as 8 mais próximas)
+  // Postes rúnicos + luzes pontuais
   for (const auto &l : lamps_) {
     renderer.SubmitVfxBeam({{l.pos.x, 0.0f, l.pos.z}, l.pos, 0.10f, {32, 35, 46, 255}});
     renderer.SubmitVfxOrb({l.pos, 0.28f, l.color, WHITE, 0.55f});
     renderer.SubmitPointLight({l.pos, l.color, 18.0f, 1.35f});
   }
 
-  // Cofre do Empório + Cilindros de Mana Bruta brilhantes
-  const Color vaultCol =
-      vault_.sealed ? Color{215, 65, 255, 255} : Color{70, 235, 165, 255};
-  renderer.SubmitVfxRing(
-      {{vault_.position.x, 0.08f, vault_.position.z}, 2.4f, vaultCol, 28});
-  for (int c = 0; c < vault_.remainingCanisters; ++c) {
-    const Vector3 cp{vault_.position.x + (c - 1) * 0.75f, 0.45f,
-                     vault_.position.z};
-    renderer.SubmitVfxBox({cp, {0.42f, 0.78f, 0.42f}, {75, 210, 255, 255}, false});
+  if (zone_ == WorldZone::Vespera) {
+    // Cofre do Empório + Cilindros de Mana Bruta
+    const Color vaultCol =
+        vault_.sealed ? Color{215, 65, 255, 255} : Color{70, 235, 165, 255};
+    renderer.SubmitVfxRing(
+        {{vault_.position.x, 0.08f, vault_.position.z}, 2.4f, vaultCol, 28});
+    for (int c = 0; c < vault_.remainingCanisters; ++c) {
+      const Vector3 cp{vault_.position.x + (c - 1) * 0.75f, 0.45f,
+                       vault_.position.z};
+      renderer.SubmitVfxBox({cp, {0.42f, 0.78f, 0.42f}, {75, 210, 255, 255}, false});
+    }
+
+    // Receptadores ($) espalhados por Vespera
+    for (const auto &fp : fencePositions_) {
+      renderer.SubmitVfxRing({{fp.x, 0.08f, fp.z}, 2.0f, {65, 240, 145, 255}, 24});
+      renderer.SubmitVfxOrb({{fp.x, 1.6f, fp.z}, 0.32f, {65, 240, 145, 255}, WHITE, 0.5f});
+    }
+
+    // Portal para a Torre dos Grimórios (Hub Seguro)
+    renderer.SubmitVfxRing({{towerPortalPos_.x, 0.1f, towerPortalPos_.z}, 2.2f, {155, 95, 255, 255}, 28});
+    renderer.SubmitVfxWireCylinder({{towerPortalPos_.x, 1.8f, towerPortalPos_.z}, 1.3f, 1.3f, 3.4f, 16, {155, 95, 255, 220}});
+
+    // Veículo Rúnico
+    if (const auto *vt = scene.Get<engine::Transform3D>(vehicleEnt)) {
+      const Vector3 vp = vt->position;
+      renderer.SubmitVfxBox({{vp.x, vp.y + 0.65f, vp.z}, {2.1f, 0.95f, 4.2f}, {22, 24, 34, 255}, false});
+      renderer.SubmitVfxBox({{vp.x, vp.y + 1.25f, vp.z - 0.15f}, {1.75f, 0.55f, 2.1f}, {30, 35, 50, 255}, false});
+      renderer.SubmitVfxBox({{vp.x, vp.y + 0.42f, vp.z}, {2.18f, 0.12f, 4.28f}, {80, 200, 255, 255}, false});
+      renderer.SubmitPointLight({{vp.x, vp.y + 1.1f, vp.z}, {80, 195, 255, 255}, 9.0f, 1.0f});
+    }
+  } else if (zone_ == WorldZone::ContainmentCloister) {
+    // Fragmentos de mana brilhantes para Ruptura de Selo ativa
+    for (const auto &frag : cloister_.fragments) {
+      if (frag.collected)
+        continue;
+      renderer.SubmitVfxOrb({frag.position, 0.28f, {90, 230, 255, 255}, WHITE, 0.55f});
+      renderer.SubmitVfxRing({{frag.position.x, 0.08f, frag.position.z}, 0.85f, {90, 230, 255, 200}, 16});
+    }
+    // Pilar de Contenção + NPC Runógrafo
+    renderer.SubmitVfxRing({{cloister_.pillarPos.x, 0.1f, cloister_.pillarPos.z}, 2.4f, {245, 55, 85, 255}, 24});
+    const Vector3 rp = cloister_.runographerPos;
+    renderer.SubmitVfxBox({{rp.x, 0.95f, rp.z}, {0.65f, 1.6f, 0.45f}, {55, 32, 78, 255}, false});
+    renderer.SubmitVfxOrb({{rp.x, 2.2f, rp.z}, 0.22f, {195, 115, 255, 255}, WHITE, 0.5f});
+  } else if (zone_ == WorldZone::GrimoireTower) {
+    // Portal de saída de volta para Vespera + Runógrafo + Banco + Pedestal
+    renderer.SubmitVfxRing({{towerPortalPos_.x, 0.1f, towerPortalPos_.z}, 2.2f, {80, 235, 255, 255}, 24});
+    renderer.SubmitVfxRing({{bankPos_.x, 0.1f, bankPos_.z}, 1.8f, {75, 240, 165, 255}, 20});
+    renderer.SubmitVfxRing({{lecternPos_.x, 0.1f, lecternPos_.z}, 1.8f, {195, 95, 255, 255}, 20});
+    const Vector3 rp = cloister_.runographerPos;
+    renderer.SubmitVfxBox({{rp.x, 0.95f, rp.z}, {0.65f, 1.6f, 0.45f}, {55, 32, 78, 255}, false});
+    renderer.SubmitVfxOrb({{rp.x, 2.2f, rp.z}, 0.22f, {195, 115, 255, 255}, WHITE, 0.5f});
   }
 
-  // Marcador do Receptador ($)
-  renderer.SubmitVfxRing(
-      {{fencePos_.x, 0.08f, fencePos_.z}, 2.0f, {65, 240, 145, 255}, 24});
-  renderer.SubmitVfxOrb(
-      {{fencePos_.x, 1.6f, fencePos_.z}, 0.32f, {65, 240, 145, 255}, WHITE, 0.5f});
-
-  // Veículo Rúnico (chassis escuro + trilhos neon)
-  if (const auto *vt = scene.Get<engine::Transform3D>(vehicleEnt)) {
-    const Vector3 vp = vt->position;
-    renderer.SubmitVfxBox(
-        {{vp.x, vp.y + 0.65f, vp.z}, {2.1f, 0.95f, 4.2f}, {22, 24, 34, 255}, false});
-    renderer.SubmitVfxBox(
-        {{vp.x, vp.y + 1.25f, vp.z - 0.15f}, {1.75f, 0.55f, 2.1f}, {30, 35, 50, 255}, false});
-    // Trilho rúnico neon
-    renderer.SubmitVfxBox(
-        {{vp.x, vp.y + 0.42f, vp.z}, {2.18f, 0.12f, 4.28f}, {80, 200, 255, 255}, false});
-    renderer.SubmitPointLight({{vp.x, vp.y + 1.1f, vp.z}, {80, 195, 255, 255}, 9.0f, 1.0f});
-  }
-
-  // Jogador (em 3ª pessoa e fora do veículo)
+  // Jogador (em 3ª pessoa e fora do veículo, respeitando cor do Manto!)
   if (!inVehicle && !firstPerson) {
     if (const auto *pt = scene.Get<engine::Transform3D>(playerEnt)) {
-      const Color cloak = (role == PlayerRole::Outlaw)
-                              ? Color{38, 22, 52, 255}
-                              : Color{32, 38, 52, 255};
+      const Color cloakPalette[5] = {
+          {34, 38, 52, 255},
+          {125, 28, 46, 255},
+          {30, 62, 128, 255},
+          {28, 95, 72, 255},
+          {135, 105, 38, 255},
+      };
+      const Color cloak =
+          (zone_ == WorldZone::ContainmentCloister)
+              ? Color{180, 82, 32, 255} // túnica de contenção
+              : cloakPalette[std::clamp(cloakStyleIdx, 0, 4)];
       renderer.SubmitVfxBox(
           {{pt->position.x, pt->position.y + 0.9f, pt->position.z},
            {0.62f, 1.45f, 0.42f},
@@ -318,18 +478,13 @@ void VesperaWorld::SubmitSceneVisuals(engine::RenderingServer &renderer,
            {210, 185, 165, 255},
            {210, 185, 165, 255},
            0.0f});
+      if (zone_ == WorldZone::ContainmentCloister) {
+        // Bracelete Anti-Magia brilhante no pulso
+        renderer.SubmitVfxOrb({{pt->position.x + 0.36f, pt->position.y + 1.05f, pt->position.z}, 0.10f, {245, 50, 75, 255}, WHITE, 0.5f});
+      }
       if (surrendered) {
-        // Mãos ao alto (visível como na Imagem 3!)
-        renderer.SubmitVfxBeam(
-            {{pt->position.x - 0.38f, pt->position.y + 1.4f, pt->position.z},
-             {pt->position.x - 0.45f, pt->position.y + 2.25f, pt->position.z},
-             0.07f,
-             {245, 220, 90, 255}});
-        renderer.SubmitVfxBeam(
-            {{pt->position.x + 0.38f, pt->position.y + 1.4f, pt->position.z},
-             {pt->position.x + 0.45f, pt->position.y + 2.25f, pt->position.z},
-             0.07f,
-             {245, 220, 90, 255}});
+        renderer.SubmitVfxBeam({{pt->position.x - 0.38f, pt->position.y + 1.4f, pt->position.z}, {pt->position.x - 0.45f, pt->position.y + 2.25f, pt->position.z}, 0.07f, {245, 220, 90, 255}});
+        renderer.SubmitVfxBeam({{pt->position.x + 0.38f, pt->position.y + 1.4f, pt->position.z}, {pt->position.x + 0.45f, pt->position.y + 2.25f, pt->position.z}, 0.07f, {245, 220, 90, 255}});
       }
     }
   }

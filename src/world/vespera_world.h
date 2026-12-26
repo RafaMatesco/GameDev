@@ -14,6 +14,27 @@ namespace grimor {
 
 enum class PlayerRole : uint8_t { Citizen = 0, Outlaw = 1, Inquisitor = 2 };
 
+enum class WorldZone : uint8_t {
+  Vespera = 0,
+  ContainmentCloister = 1,
+  GrimoireTower = 2
+};
+
+struct ManaFragmentNode {
+  Vector3 position{};
+  bool collected = false;
+};
+
+struct CloisterState {
+  int sealGrade = 1;       // Grau I (3 runas), Grau II (4), Grau III (5)
+  int runesCollected = 0;
+  int runesRequired = 3;
+  int bailCostEther = 1200;
+  Vector3 runographerPos{-9.0f, 0.0f, -4.0f};
+  Vector3 pillarPos{0.0f, 0.0f, -10.0f};
+  std::vector<ManaFragmentNode> fragments;
+};
+
 struct StreetBlockVisual {
   Vector3 center;
   Vector3 size;
@@ -71,6 +92,17 @@ class VesperaWorld {
 public:
   void BuildDistrict(engine::Scene &scene, engine::Entity &outPlayer,
                      engine::Entity &outVehicle);
+  void BuildContainmentCloister(engine::Scene &scene, engine::Entity &outPlayer,
+                                int sealGrade);
+  void BuildGrimoireTower(engine::Scene &scene, engine::Entity &outPlayer);
+
+  WorldZone ActiveZone() const { return zone_; }
+  CloisterState &Cloister() { return cloister_; }
+  const CloisterState &Cloister() const { return cloister_; }
+  Vector3 TowerPortalPos() const { return towerPortalPos_; }
+  Vector3 BankPos() const { return bankPos_; }
+  Vector3 LecternPos() const { return lecternPos_; }
+  const std::vector<Vector3> &FencePositions() const { return fencePositions_; }
 
   void StepWorld(float dt, Vector3 playerPos, bool playerInVehicle,
                  PlayerRole role, int &saturationLevel, int &bountyCount,
@@ -82,7 +114,7 @@ public:
                           const engine::Scene &scene, engine::Entity playerEnt,
                           engine::Entity vehicleEnt, bool inVehicle,
                           bool firstPerson, PlayerRole role,
-                          bool surrendered) const;
+                          bool surrendered, int cloakStyleIdx = 0) const;
 
   VaultState &Vault() { return vault_; }
   const VaultState &Vault() const { return vault_; }
@@ -102,12 +134,18 @@ public:
                                          PlayerRole role) const;
 
 private:
+  WorldZone zone_ = WorldZone::Vespera;
+  CloisterState cloister_{};
   std::vector<StreetBlockVisual> blocks_;
   std::vector<StreetLamp> lamps_;
   std::vector<InquisitorUnit> inquisitors_;
   std::vector<RainDrop> rain_;
   VaultState vault_{};
-  Vector3 fencePos_{24.0f, 0.0f, 16.0f}; // Receptador ($)
+  Vector3 fencePos_{24.0f, 0.0f, 16.0f}; // Receptador Leste ($)
+  std::vector<Vector3> fencePositions_{{24.0f, 0.0f, 16.0f}, {-22.0f, 0.0f, 12.0f}};
+  Vector3 towerPortalPos_{0.0f, 0.0f, 22.0f};
+  Vector3 bankPos_{-6.0f, 0.0f, -8.0f};
+  Vector3 lecternPos_{0.0f, 0.0f, -10.0f};
   float animClock_ = 0.0f;
 };
 

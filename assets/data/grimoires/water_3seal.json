@@ -1,0 +1,12 @@
+{
+  "id": "grimoire_water",
+  "displayName": "Grimório da Maré Abissal",
+  "attribute": "Water",
+  "seals": 3,
+  "isArcaneStage": false,
+  "soulbound": true,
+  "maxMana": 120.0,
+  "allowsManaSkin": true,
+  "emissiveColor": [55, 185, 255, 255],
+  "pages": ["water_lance", "water_dome", "water_geyser_trap", "water_valkyrie_armor"]
+}

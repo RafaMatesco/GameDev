@@ -76,6 +76,8 @@ bool GameDatabase::LoadFromDirectory(const fs::path &dataRoot) {
   grimoires_.clear();
   grimoireIdx_.clear();
   spells_.clear();
+  runes_.clear();
+  runeIdx_.clear();
   PopulateBuiltinItems();
 
   std::error_code ec;
@@ -154,7 +156,44 @@ bool GameDatabase::LoadFromDirectory(const fs::path &dataRoot) {
     }
   }
 
+  const fs::path runesDir = dataRoot / "runes";
+  if (fs::is_directory(runesDir, ec)) {
+    for (const auto &entry : fs::directory_iterator(runesDir, ec)) {
+      if (!entry.is_regular_file(ec) || entry.path().extension() != ".json")
+        continue;
+      std::string text;
+      if (!engine::ReadFileToString(entry.path(), text))
+        continue;
+      nlohmann::json j = nlohmann::json::parse(text, nullptr, false);
+      if (j.is_discarded() || !j.contains("runes") || !j["runes"].is_array())
+        continue;
+      for (const auto &rj : j["runes"]) {
+        if (!rj.is_object() || !rj.contains("id"))
+          continue;
+        ManaMethodRuneDef rd;
+        rd.id = rj.value("id", "");
+        rd.displayName = rj.value("displayName", rd.id);
+        rd.description = rj.value("description", "");
+        rd.manaMult = rj.value("manaMult", 1.0f);
+        rd.radiusMult = rj.value("radiusMult", 1.0f);
+        rd.damageMult = rj.value("damageMult", 1.0f);
+        rd.homing = rj.value("homing", false);
+        rd.pierce = rj.value("pierce", false);
+        rd.delayed = rj.value("delayed", false);
+        if (!rd.id.empty()) {
+          runeIdx_[rd.id] = runes_.size();
+          runes_.push_back(std::move(rd));
+        }
+      }
+    }
+  }
+
   return !grimoires_.empty() && !spells_.empty();
+}
+
+const ManaMethodRuneDef *GameDatabase::FindRune(const std::string &id) const {
+  auto it = runeIdx_.find(id);
+  return (it != runeIdx_.end()) ? &runes_[it->second] : nullptr;
 }
 
 const GrimoireDef *GameDatabase::FindGrimoire(const std::string &id) const {

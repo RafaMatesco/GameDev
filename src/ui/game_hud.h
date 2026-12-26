@@ -32,8 +32,14 @@ struct HudContext {
   int activeHotbarSlot = 0;
   bool inventoryOpen = false;
   bool grimoireScreenOpen = false;
+  bool runographerOpen = false;
+  bool bankOpen = false;
   bool helpOpen = false;
   bool vehicleTabCargo = false;
+  int bankEther = 0;
+  int essenceXp = 0;
+  int nextStageEssence = 350;
+  int cloakStyleIdx = 0;
   std::string contextTitle;
   std::string contextAction;
   bool showSurrenderPrompt = false;
@@ -44,6 +50,11 @@ struct HudActions {
   bool closeInventory = false;
   bool takeAllFromVehicle = false;
   int selectGrimoireIdx = -1;
+  int assignRuneSlot = -1;
+  std::string assignRuneId;
+  bool payCloisterBail = false;
+  int setCloakStyleIdx = -1;
+  int bankDelta = 0; // >0 = depositar, <0 = sacar
 };
 
 class GameHud {
@@ -71,6 +82,12 @@ private:
   void DrawGrimoireOverlay(const HudContext &hctx, const GameDatabase &db,
                            const PlayerMagicState &magic,
                            HudActions &out) const;
+  void DrawRunographerOverlay(const HudContext &hctx, const GameDatabase &db,
+                              const PlayerMagicState &magic,
+                              const VesperaWorld &world,
+                              HudActions &out) const;
+  void DrawBankOverlay(const HudContext &hctx, const PlayerInventoryState &inv,
+                       HudActions &out) const;
 };
 
 } // namespace grimor

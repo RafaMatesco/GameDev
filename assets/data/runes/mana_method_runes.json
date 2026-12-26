@@ -1,0 +1,59 @@
+{
+  "runes": [
+    {
+      "id": "rune_homing",
+      "displayName": "Runa Teleguiada",
+      "description": "Projéteis curvam suavemente em direção ao alvo mais próximo",
+      "manaMult": 1.15,
+      "radiusMult": 1.0,
+      "damageMult": 1.0,
+      "homing": true,
+      "pierce": false,
+      "delayed": false
+    },
+    {
+      "id": "rune_area",
+      "displayName": "Runa de Expansão",
+      "description": "Aumenta raio de explosão, barreira e armadilha em +50%",
+      "manaMult": 1.2,
+      "radiusMult": 1.5,
+      "damageMult": 1.1,
+      "homing": false,
+      "pierce": false,
+      "delayed": false
+    },
+    {
+      "id": "rune_pierce",
+      "displayName": "Runa Perfurante",
+      "description": "Projéteis atravessam múltiplos alvos com +20% de dano",
+      "manaMult": 1.15,
+      "radiusMult": 1.0,
+      "damageMult": 1.2,
+      "homing": false,
+      "pierce": true,
+      "delayed": false
+    },
+    {
+      "id": "rune_efficient",
+      "displayName": "Runa de Controle",
+      "description": "Reduz o custo de mana do feitiço em -25%",
+      "manaMult": 0.75,
+      "radiusMult": 1.0,
+      "damageMult": 1.0,
+      "homing": false,
+      "pierce": false,
+      "delayed": false
+    },
+    {
+      "id": "rune_delayed",
+      "displayName": "Runa de Detonação",
+      "description": "Aumenta duração e amplifica o dano em +35%",
+      "manaMult": 1.25,
+      "radiusMult": 1.2,
+      "damageMult": 1.35,
+      "homing": false,
+      "pierce": false,
+      "delayed": true
+    }
+  ]
+}

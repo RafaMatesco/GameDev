@@ -87,7 +87,39 @@ HudActions GameHud::Render(const HudContext &hctx, const GameDatabase &db,
   HudActions actions;
 
   DrawMinimap(hctx, world, vehiclePos);
-  DrawCompass(hctx, world.Vault().position);
+  const Vector3 objPos =
+      (world.ActiveZone() == WorldZone::Vespera)
+          ? world.Vault().position
+          : ((world.ActiveZone() == WorldZone::ContainmentCloister)
+                 ? world.Cloister().pillarPos
+                 : world.LecternPos());
+  DrawCompass(hctx, objPos);
+
+  // Banner inclinado do Claustro de Contenção (fiel à Img 2: substitui JAIL TIME!)
+  if (world.ActiveZone() == WorldZone::ContainmentCloister) {
+    const auto &cl = world.Cloister();
+    const char *gradeRom =
+        (cl.sealGrade == 1) ? "I" : ((cl.sealGrade == 2) ? "II" : "III");
+    char bbuf[96];
+    std::snprintf(bbuf, sizeof(bbuf),
+                  "SELO DE CONTENCAO — GRAU %s  |  RUNAS: %d/%d", gradeRom,
+                  cl.runesCollected, cl.runesRequired);
+    const Rectangle ban = engine::HudRenderer::ResolveAnchoredRect(
+        engine::UIAnchor::TopCenter, 0, 56, 390, 30, hctx.screenW,
+        hctx.screenH);
+    engine::HudRenderer::DrawPanel(ban, Color{24, 14, 20, 232},
+                                   Color{240, 55, 80, 255}, 2.0f);
+    DrawText(bbuf, static_cast<int>(ban.x + 18), static_cast<int>(ban.y + 8),
+             14, Color{255, 225, 230, 255});
+  } else if (world.ActiveZone() == WorldZone::GrimoireTower) {
+    const Rectangle ban = engine::HudRenderer::ResolveAnchoredRect(
+        engine::UIAnchor::TopCenter, 0, 56, 310, 26, hctx.screenW,
+        hctx.screenH);
+    engine::HudRenderer::DrawPanel(ban, Color{18, 16, 32, 225}, kManaViolet,
+                                   1.5f);
+    DrawText("TORRE DOS GRIMORIOS — HUB SEGURO", static_cast<int>(ban.x + 22),
+             static_cast<int>(ban.y + 6), 13, Color{220, 210, 255, 255});
+  }
 
   // Topo-direito: Saldo de Éter + Estágio + Modo de Câmera
   {
@@ -108,7 +140,8 @@ HudActions GameHud::Render(const HudContext &hctx, const GameDatabase &db,
   DrawBottomLeftStatus(hctx, magic, chat);
   DrawBottomRightHotbar(hctx, db, magic, popups);
 
-  if (!hctx.inventoryOpen && !hctx.grimoireScreenOpen) {
+  if (!hctx.inventoryOpen && !hctx.grimoireScreenOpen && !hctx.runographerOpen &&
+      !hctx.bankOpen) {
     DrawWorldMarkers(hctx, world);
 
     // Retícula central limpa
@@ -132,6 +165,12 @@ HudActions GameHud::Render(const HudContext &hctx, const GameDatabase &db,
   }
   if (hctx.grimoireScreenOpen) {
     DrawGrimoireOverlay(hctx, db, magic, actions);
+  }
+  if (hctx.runographerOpen) {
+    DrawRunographerOverlay(hctx, db, magic, world, actions);
+  }
+  if (hctx.bankOpen) {
+    DrawBankOverlay(hctx, inv, actions);
   }
   if (hctx.helpOpen) {
     const Rectangle hr = engine::HudRenderer::ResolveAnchoredRect(
@@ -402,22 +441,46 @@ void GameHud::DrawBottomRightHotbar(
 
 void GameHud::DrawWorldMarkers(const HudContext &hctx,
                                const VesperaWorld &world) const {
-  // 1. Marcador 3D->2D no Cofre do Empório (losango ! + timer 02:46, Img 4)
+  // 1. Marcadores 3D->2D por zona
   Vector2 sc{};
-  const Vector3 vaultTop = Vector3Add(world.Vault().position, {0, 2.0f, 0});
-  if (engine::HudRenderer::ProjectWorldToScreen(vaultTop, hctx.camera,
-                                                hctx.screenW, hctx.screenH,
-                                                sc)) {
-    const int mins = static_cast<int>(world.Vault().timerSec) / 60;
-    const int secs = static_cast<int>(world.Vault().timerSec) % 60;
-    char tbuf[32];
-    std::snprintf(tbuf, sizeof(tbuf), "%02d:%02d", mins, secs);
-    engine::HudRenderer::DrawPanel({sc.x - 30, sc.y - 24, 60, 22},
-                                   Color{15, 17, 24, 215},
-                                   world.Vault().sealed ? kManaViolet : kAccentLime,
-                                   1.5f);
-    DrawText(tbuf, static_cast<int>(sc.x - 19), static_cast<int>(sc.y - 19), 13,
-             WHITE);
+  if (world.ActiveZone() == WorldZone::Vespera) {
+    const Vector3 vaultTop = Vector3Add(world.Vault().position, {0, 2.0f, 0});
+    if (engine::HudRenderer::ProjectWorldToScreen(vaultTop, hctx.camera,
+                                                  hctx.screenW, hctx.screenH,
+                                                  sc)) {
+      const int mins = static_cast<int>(world.Vault().timerSec) / 60;
+      const int secs = static_cast<int>(world.Vault().timerSec) % 60;
+      char tbuf[32];
+      std::snprintf(tbuf, sizeof(tbuf), "%02d:%02d", mins, secs);
+      engine::HudRenderer::DrawPanel(
+          {sc.x - 30, sc.y - 24, 60, 22}, Color{15, 17, 24, 215},
+          world.Vault().sealed ? kManaViolet : kAccentLime, 1.5f);
+      DrawText(tbuf, static_cast<int>(sc.x - 19), static_cast<int>(sc.y - 19),
+               13, WHITE);
+    }
+    if (engine::HudRenderer::ProjectWorldToScreen(
+            Vector3Add(world.TowerPortalPos(), {0, 3.6f, 0}), hctx.camera,
+            hctx.screenW, hctx.screenH, sc)) {
+      DrawText("TORRE DOS GRIMORIOS", static_cast<int>(sc.x - 68),
+               static_cast<int>(sc.y - 10), 12, kManaViolet);
+    }
+  } else {
+    // Ícone flutuante sobre o NPC Runógrafo (Img 2)
+    if (engine::HudRenderer::ProjectWorldToScreen(
+            Vector3Add(world.Cloister().runographerPos, {0, 2.55f, 0}),
+            hctx.camera, hctx.screenW, hctx.screenH, sc)) {
+      engine::HudRenderer::DrawPanel({sc.x - 46, sc.y - 22, 92, 22},
+                                     Color{24, 18, 36, 225}, kManaViolet, 1.5f);
+      DrawText("RUNOGRAFO", static_cast<int>(sc.x - 38),
+               static_cast<int>(sc.y - 17), 12, WHITE);
+    }
+    if (world.ActiveZone() == WorldZone::GrimoireTower &&
+        engine::HudRenderer::ProjectWorldToScreen(
+            Vector3Add(world.BankPos(), {0, 2.3f, 0}), hctx.camera,
+            hctx.screenW, hctx.screenH, sc)) {
+      DrawText("BANCO", static_cast<int>(sc.x - 22),
+               static_cast<int>(sc.y - 12), 13, Color{75, 240, 165, 255});
+    }
   }
 
   // 2. Nomes dos Inquisidores em 3D->2D (Img 2)
@@ -598,55 +661,189 @@ void GameHud::DrawGrimoireOverlay(const HudContext &hctx,
                                   HudActions &out) const {
   DrawRectangle(0, 0, hctx.screenW, hctx.screenH, Color{6, 8, 14, 165});
   const Rectangle panel = engine::HudRenderer::ResolveAnchoredRect(
-      engine::UIAnchor::Center, 0, 0, 680, 390, hctx.screenW, hctx.screenH);
+      engine::UIAnchor::Center, 0, 0, 740, 500, hctx.screenW, hctx.screenH);
   engine::HudRenderer::DrawPanel(panel, kGlassBg, kManaViolet, 2.0f);
 
-  DrawText("TORRE DOS GRIMORIOS — SELECIONAR GRIMORIO",
-           static_cast<int>(panel.x + 20), static_cast<int>(panel.y + 16), 16,
+  DrawText("TORRE DOS GRIMORIOS — 8 ATRIBUTOS (MARCO 2)",
+           static_cast<int>(panel.x + 20), static_cast<int>(panel.y + 14), 16,
            WHITE);
+
+  // Barra de progresso de Estágio (9 -> 0)
+  char stg[64];
+  std::snprintf(stg, sizeof(stg), "Essencia: %d / %d", hctx.essenceXp,
+                hctx.nextStageEssence);
+  DrawText(stg, static_cast<int>(panel.x + panel.width - 210),
+           static_cast<int>(panel.y + 16), 12, Color{205, 175, 255, 255});
 
   const Vector2 mouse = GetMousePosition();
   const bool click = IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
 
+  // Grade 4x2 para todos os 8 Grimórios
   for (size_t i = 0; i < db.Grimoires().size(); ++i) {
     const auto &g = db.Grimoires()[i];
-    const Rectangle card{panel.x + 20.0f + static_cast<float>(i) * 162.0f,
-                         panel.y + 54.0f, 152.0f, 290.0f};
+    const int col = static_cast<int>(i % 4);
+    const int row = static_cast<int>(i / 4);
+    const Rectangle card{panel.x + 18.0f + col * 178.0f,
+                         panel.y + 48.0f + row * 212.0f, 168.0f, 200.0f};
     const bool selected = (static_cast<int>(i) == magic.grimoireIndex);
-    engine::HudRenderer::DrawPanel(card, Color{18, 20, 30, 230},
+    engine::HudRenderer::DrawPanel(card, Color{18, 20, 30, 232},
                                    selected ? kAccentLime : g.emissiveColor,
                                    selected ? 2.5f : 1.2f);
     DrawText(AttributeName(g.attribute), static_cast<int>(card.x + 10),
-             static_cast<int>(card.y + 12), 15, g.emissiveColor);
+             static_cast<int>(card.y + 10), 14, g.emissiveColor);
     char sealBuf[32];
     std::snprintf(sealBuf, sizeof(sealBuf), "%d Selos%s", g.seals,
                   g.isArcaneStage ? " (Arcano)" : "");
     DrawText(sealBuf, static_cast<int>(card.x + 10),
-             static_cast<int>(card.y + 34), 11, Color{200, 210, 225, 255});
+             static_cast<int>(card.y + 28), 10, Color{200, 210, 225, 255});
 
     for (int p = 0; p < 4; ++p) {
       if (const SpellDef *sp = db.FindSpell(g.pages[static_cast<size_t>(p)])) {
         char pl[32];
-        std::snprintf(pl, sizeof(pl), "%d. %.14s", p + 1,
+        std::snprintf(pl, sizeof(pl), "%d. %.15s", p + 1,
                       sp->displayName.c_str());
         DrawText(pl, static_cast<int>(card.x + 10),
-                 static_cast<int>(card.y + 68 + p * 38), 11, WHITE);
-        DrawText(FormName(sp->form), static_cast<int>(card.x + 22),
-                 static_cast<int>(card.y + 82 + p * 38), 10,
-                 Color{150, 165, 190, 220});
+                 static_cast<int>(card.y + 50 + p * 26), 11, WHITE);
       }
     }
 
     if (engine::HudRenderer::DrawButton(
-            {card.x + 12, card.y + card.height - 34, card.width - 24, 24},
+            {card.x + 10, card.y + card.height - 30, card.width - 20, 22},
             selected ? "EQUIPADO" : "EQUIPAR", 11,
             selected ? Color{40, 80, 45, 230} : Color{28, 32, 48, 230},
             kGlassBgHover, g.emissiveColor, WHITE, mouse, click)) {
       out.selectGrimoireIdx = static_cast<int>(i);
     }
   }
-  DrawText("Pressione [B] ou [ESC] para fechar",
+  DrawText("[B] / [ESC] Fechar   |   [R] Runografo (Mana Method)",
            static_cast<int>(panel.x + 20),
+           static_cast<int>(panel.y + panel.height - 22), 12,
+           Color{180, 190, 210, 220});
+}
+
+void GameHud::DrawRunographerOverlay(const HudContext &hctx,
+                                     const GameDatabase &db,
+                                     const PlayerMagicState &magic,
+                                     const VesperaWorld &world,
+                                     HudActions &out) const {
+  DrawRectangle(0, 0, hctx.screenW, hctx.screenH, Color{6, 8, 14, 165});
+  const Rectangle panel = engine::HudRenderer::ResolveAnchoredRect(
+      engine::UIAnchor::Center, 0, 0, 680, 430, hctx.screenW, hctx.screenH);
+  engine::HudRenderer::DrawPanel(panel, kGlassBg, kManaViolet, 2.0f);
+
+  DrawText("RUNOGRAFO — MANA METHOD & COSMETICOS",
+           static_cast<int>(panel.x + 20), static_cast<int>(panel.y + 16), 16,
+           WHITE);
+
+  const Vector2 mouse = GetMousePosition();
+  const bool click = IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
+
+  // Acoplamento de Runas Mana Method nos 4 slots do Grimório
+  for (int slot = 0; slot < 4; ++slot) {
+    const float y = panel.y + 56.0f + slot * 58.0f;
+    char lbl[32];
+    std::snprintf(lbl, sizeof(lbl), "Pagina %d:", slot + 1);
+    DrawText(lbl, static_cast<int>(panel.x + 20), static_cast<int>(y + 8), 13,
+             WHITE);
+
+    const std::string &curRune = magic.slotRunes[static_cast<size_t>(slot)];
+    if (engine::HudRenderer::DrawButton(
+            {panel.x + 95, y, 76, 30}, "Nenhuma", 10,
+            curRune.empty() ? Color{45, 75, 50, 230} : Color{26, 28, 40, 220},
+            kGlassBgHover, kGlassBorder, WHITE, mouse, click)) {
+      out.assignRuneSlot = slot;
+      out.assignRuneId = "";
+    }
+    for (size_t ri = 0; ri < db.Runes().size() && ri < 5; ++ri) {
+      const auto &r = db.Runes()[ri];
+      const bool active = (curRune == r.id);
+      char shortR[14]{};
+      std::snprintf(shortR, sizeof(shortR), "%.10s", r.displayName.c_str());
+      if (engine::HudRenderer::DrawButton(
+              {panel.x + 178.0f + static_cast<float>(ri) * 96.0f, y, 90, 30},
+              shortR, 10,
+              active ? Color{70, 42, 110, 235} : Color{26, 28, 40, 220},
+              kGlassBgHover, active ? kAccentLime : kManaViolet, WHITE, mouse,
+              click)) {
+        out.assignRuneSlot = slot;
+        out.assignRuneId = r.id;
+      }
+    }
+  }
+
+  // Customização de Manto
+  const float cy = panel.y + 306.0f;
+  DrawText("Cor do Manto:", static_cast<int>(panel.x + 20),
+           static_cast<int>(cy + 6), 13, WHITE);
+  const char *cloaks[5] = {"Sombra", "Carmesim", "Safira", "Esmeralda", "Ouro"};
+  for (int c = 0; c < 5; ++c) {
+    const bool sel = (hctx.cloakStyleIdx == c);
+    if (engine::HudRenderer::DrawButton(
+            {panel.x + 130.0f + c * 100.0f, cy, 92, 28}, cloaks[c], 11,
+            sel ? Color{55, 75, 55, 235} : Color{26, 28, 40, 220},
+            kGlassBgHover, sel ? kAccentLime : kGlassBorder, WHITE, mouse,
+            click)) {
+      out.setCloakStyleIdx = c;
+    }
+  }
+
+  // Fiança no Claustro de Contenção
+  if (world.ActiveZone() == WorldZone::ContainmentCloister) {
+    char bailLbl[64];
+    std::snprintf(bailLbl, sizeof(bailLbl),
+                  "PAGAR FIANCA DE RUPTURA ($%d Eter)",
+                  world.Cloister().bailCostEther);
+    if (engine::HudRenderer::DrawButton(
+            {panel.x + 20, panel.y + 356, 300, 34}, bailLbl, 12,
+            Color{85, 32, 42, 235}, Color{120, 42, 55, 245},
+            Color{245, 85, 105, 255}, WHITE, mouse, click)) {
+      out.payCloisterBail = true;
+    }
+  }
+
+  DrawText("Pressione [R] ou [ESC] para fechar",
+           static_cast<int>(panel.x + 20),
+           static_cast<int>(panel.y + panel.height - 24), 12,
+           Color{180, 190, 210, 220});
+}
+
+void GameHud::DrawBankOverlay(const HudContext &hctx,
+                              const PlayerInventoryState &inv,
+                              HudActions &out) const {
+  DrawRectangle(0, 0, hctx.screenW, hctx.screenH, Color{6, 8, 14, 165});
+  const Rectangle panel = engine::HudRenderer::ResolveAnchoredRect(
+      engine::UIAnchor::Center, 0, 0, 420, 240, hctx.screenW, hctx.screenH);
+  engine::HudRenderer::DrawPanel(panel, kGlassBg, Color{75, 240, 165, 255},
+                                 2.0f);
+
+  DrawText("COFRE DA TORRE — BANCO SEGURO", static_cast<int>(panel.x + 20),
+           static_cast<int>(panel.y + 18), 15, WHITE);
+
+  char b1[64], b2[64];
+  std::snprintf(b1, sizeof(b1), "Eter Purificado na Bolsa: $%d",
+                inv.purifiedEther);
+  std::snprintf(b2, sizeof(b2), "Eter Guardado no Banco:   $%d",
+                hctx.bankEther);
+  DrawText(b1, static_cast<int>(panel.x + 20), static_cast<int>(panel.y + 56),
+           13, Color{210, 225, 240, 255});
+  DrawText(b2, static_cast<int>(panel.x + 20), static_cast<int>(panel.y + 80),
+           13, Color{75, 240, 165, 255});
+
+  const Vector2 mouse = GetMousePosition();
+  const bool click = IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
+  if (engine::HudRenderer::DrawButton({panel.x + 20, panel.y + 122, 180, 32},
+                                      "Depositar $1.000", 12,
+                                      Color{28, 48, 38, 230}, kGlassBgHover,
+                                      kAccentLime, WHITE, mouse, click)) {
+    out.bankDelta = 1000;
+  }
+  if (engine::HudRenderer::DrawButton({panel.x + 216, panel.y + 122, 180, 32},
+                                      "Sacar $1.000", 12,
+                                      Color{42, 34, 48, 230}, kGlassBgHover,
+                                      kManaBlue, WHITE, mouse, click)) {
+    out.bankDelta = -1000;
+  }
+  DrawText("Pressione [ESC] para fechar", static_cast<int>(panel.x + 20),
            static_cast<int>(panel.y + panel.height - 26), 12,
            Color{180, 190, 210, 220});
 }

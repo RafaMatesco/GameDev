@@ -18,6 +18,7 @@ add_library(grimor_heist_core STATIC
     src/data/game_database.cpp
     src/magic/magic_system.cpp
     src/inventory/inventory_system.cpp
+    src/progression/save_system.cpp
     src/world/vespera_world.cpp
     src/ui/game_hud.cpp
     src/app/grimor_heist_app.cpp

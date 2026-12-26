@@ -68,6 +68,18 @@ struct GrimoireDef {
   std::array<std::string, 4> pages{}; // Slots 1..4 da hotbar
 };
 
+struct ManaMethodRuneDef {
+  std::string id;
+  std::string displayName;
+  std::string description;
+  float manaMult = 1.0f;
+  float radiusMult = 1.0f;
+  float damageMult = 1.0f;
+  bool homing = false;
+  bool pierce = false;
+  bool delayed = false;
+};
+
 struct ItemDef {
   std::string id;
   std::string displayName;

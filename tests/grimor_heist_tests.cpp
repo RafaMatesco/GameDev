@@ -1,6 +1,8 @@
 #include "data/game_database.h"
 #include "inventory/inventory_system.h"
 #include "magic/magic_system.h"
+#include "progression/save_system.h"
+#include "world/vespera_world.h"
 
 #include <cmath>
 #include <cstdio>
@@ -28,13 +30,18 @@ int main() {
     root = root.parent_path();
   }
 
-  // 1. Carregamento data-driven dos 4 Grimórios e 16 Feitiços do Marco 1
+  // 1. Carregamento data-driven dos 8 Grimórios e 5 Runas Mana Method (Marco 2)
   GameDatabase db;
   CHECK(db.LoadFromDirectory(root / "assets" / "data"));
-  CHECK(db.Grimoires().size() == 4);
+  CHECK(db.Grimoires().size() == 8);
+  CHECK(db.Runes().size() == 5);
   CHECK(db.FindGrimoire("grimoire_fire") != nullptr);
   CHECK(db.FindGrimoire("grimoire_wind") != nullptr);
   CHECK(db.FindGrimoire("grimoire_gravity") != nullptr);
+  CHECK(db.FindGrimoire("grimoire_paint") != nullptr);
+  CHECK(db.FindGrimoire("grimoire_water") != nullptr);
+  CHECK(db.FindGrimoire("grimoire_spatial") != nullptr);
+  CHECK(db.FindGrimoire("grimoire_chains") != nullptr);
   const GrimoireDef *anti = db.FindGrimoire("grimoire_antimagic");
   CHECK(anti != nullptr && anti->seals == 5 && anti->isArcaneStage &&
         anti->maxMana == 0.0f && !anti->allowsManaSkin);
@@ -83,6 +90,55 @@ int main() {
   CHECK(inv.bag.Items().empty());
   CHECK(inv.sealedPouch.Items().size() == 1); // Bolso Selado intacto!
   CHECK(!inv.equipment.boundGrimoireId.empty()); // Grimório vinculado intacto!
+
+  // 4. Marco 2: Spatial Blink + Mana Method (rune_efficient)
+  int spatialIdx = 0;
+  for (size_t i = 0; i < db.Grimoires().size(); ++i) {
+    if (db.Grimoires()[i].id == "grimoire_spatial")
+      spatialIdx = static_cast<int>(i);
+  }
+  magic.EquipGrimoire(state, spatialIdx);
+  state.slotRunes[3] = "rune_efficient"; // -25% custo de mana (20 -> 15)
+  const float manaBefore = state.mana;
+  MagicStepReport blinkRep{};
+  CHECK(magic.CastPlayerSlot(state, 3, {0, 1.5f, 0}, {0, 0, 1}, {0, 0, 0},
+                             blinkRep));
+  CHECK(blinkRep.spatialTeleported && blinkRep.teleportTarget.z > 8.0f);
+  CHECK(std::fabs((manaBefore - state.mana) - 15.0f) < 0.05f);
+
+  // 5. Marco 2: Progressão Estágios 9->0 + Save/Load atômico (save.json)
+  PersistentProfile prof;
+  CHECK(prof.magicStage == 9);
+  CHECK(prof.AddEssence(400) == 1);
+  CHECK(prof.magicStage == 8);
+  prof.bankEther = 5500;
+  prof.boundGrimoireId = "grimoire_spatial";
+  prof.slotRunes[0] = "rune_homing";
+  prof.cloakStyleIdx = 2;
+
+  const fs::path tmpSave = fs::temp_directory_path() / "grimor_m2_save.json";
+  CHECK(prof.Save(tmpSave, inv));
+
+  PersistentProfile loaded;
+  PlayerInventoryState invLoaded;
+  CHECK(loaded.Load(tmpSave, invLoaded, db));
+  CHECK(loaded.magicStage == 8 && loaded.bankEther == 5500);
+  CHECK(loaded.boundGrimoireId == "grimoire_spatial");
+  CHECK(loaded.slotRunes[0] == "rune_homing");
+  CHECK(loaded.cloakStyleIdx == 2);
+  CHECK(invLoaded.sealedPouch.Items().size() == 1);
+  std::error_code ec;
+  fs::remove(tmpSave, ec);
+
+  // 6. Marco 2: Claustro de Contenção (Selo Grau II -> 4 runas necessárias)
+  VesperaWorld world;
+  engine::Scene scene;
+  engine::Entity pEnt{};
+  world.BuildContainmentCloister(scene, pEnt, 2);
+  CHECK(world.ActiveZone() == WorldZone::ContainmentCloister);
+  CHECK(world.Cloister().sealGrade == 2 &&
+        world.Cloister().runesRequired == 4 &&
+        world.Cloister().fragments.size() == 5);
 
   std::printf(g_failures == 0 ? "OK: grimor_heist_tests passaram\n"
                               : "%d falha(s)\n",

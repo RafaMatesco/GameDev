@@ -91,9 +91,29 @@ bool MagicSystem::CastPlayerSlot(PlayerMagicState &state, int slotIdx,
   if (!spell)
     return false;
 
-  if (spell->manaCost > 0.0f && state.mana < spell->manaCost)
+  // Aplica modificadores de Mana Method (Runa acoplada no Runógrafo)
+  float manaCost = spell->manaCost;
+  float radius = spell->radius;
+  float damage = spell->damage;
+  float duration = spell->durationSec;
+  bool homing = false;
+  bool pierce = false;
+  const std::string &runeId = state.slotRunes[static_cast<size_t>(slotIdx)];
+  if (!runeId.empty()) {
+    if (const ManaMethodRuneDef *r = db_->FindRune(runeId)) {
+      manaCost *= r->manaMult;
+      radius *= r->radiusMult;
+      damage *= r->damageMult;
+      homing = r->homing;
+      pierce = r->pierce;
+      if (r->delayed)
+        duration *= 1.35f;
+    }
+  }
+
+  if (manaCost > 0.0f && state.mana < manaCost)
     return false;
-  state.mana = std::max(0.0f, state.mana - spell->manaCost);
+  state.mana = std::max(0.0f, state.mana - manaCost);
   state.slotCooldowns[static_cast<size_t>(slotIdx)] = spell->cooldownSec;
   state.castGlowTimer = 0.45f;
 
@@ -105,8 +125,8 @@ bool MagicSystem::CastPlayerSlot(PlayerMagicState &state, int slotIdx,
     const Vector3 slashPos = Vector3Add(origin, Vector3Scale(dir, 2.0f));
     active_.Emplace(ActiveMagicEntity{
         ActiveMagicEntity::Kind::AntiMagicSlash, spell->attribute, true, false,
-        slashPos, {0, 0, 0}, dir, spell->radius, spell->damage,
-        spell->durationSec, spell->emissiveColor});
+        false, false, slashPos, {0, 0, 0}, dir, radius, damage, duration,
+        spell->emissiveColor});
     SpawnBurst(slashPos, spell->emissiveColor, 18, 7.5f);
 
     // Anula imediatamente qualquer magia anulável no raio do corte
@@ -115,7 +135,7 @@ bool MagicSystem::CastPlayerSlot(PlayerMagicState &state, int slotIdx,
       const auto &m = active_[idx];
       if (!m.nullifiable)
         continue;
-      if (Vector3Distance(m.position, slashPos) <= spell->radius + m.radius) {
+      if (Vector3Distance(m.position, slashPos) <= radius + m.radius) {
         SpawnBurst(m.position, Color{240, 35, 65, 255}, 14, 6.0f);
         active_.EraseSwap(idx);
         ++outReport.nullifiedCount;
@@ -128,8 +148,9 @@ bool MagicSystem::CastPlayerSlot(PlayerMagicState &state, int slotIdx,
   case SpellForm::Attack: {
     active_.Emplace(ActiveMagicEntity{
         ActiveMagicEntity::Kind::Projectile, spell->attribute, true,
-        spell->nullifiable, origin, Vector3Scale(dir, spell->speed), dir,
-        spell->radius, spell->damage, spell->durationSec, spell->emissiveColor});
+        spell->nullifiable, homing, pierce, origin,
+        Vector3Scale(dir, spell->speed), dir, radius, damage, duration,
+        spell->emissiveColor});
     SpawnBurst(origin, spell->emissiveColor, 8, 4.5f);
     break;
   }
@@ -138,8 +159,8 @@ bool MagicSystem::CastPlayerSlot(PlayerMagicState &state, int slotIdx,
         playerPos, Vector3{dir.x * 3.8f, 1.25f, dir.z * 3.8f});
     active_.Emplace(ActiveMagicEntity{
         ActiveMagicEntity::Kind::Barrier, spell->attribute, true,
-        spell->nullifiable, place, {0, 0, 0}, dir, spell->radius, spell->damage,
-        spell->durationSec, spell->emissiveColor});
+        spell->nullifiable, false, false, place, {0, 0, 0}, dir, radius, damage,
+        duration, spell->emissiveColor});
     SpawnBurst(place, spell->emissiveColor, 14, 5.0f);
     break;
   }
@@ -148,14 +169,34 @@ bool MagicSystem::CastPlayerSlot(PlayerMagicState &state, int slotIdx,
         Vector3Add(playerPos, Vector3{dir.x * 5.0f, 0.08f, dir.z * 5.0f});
     active_.Emplace(ActiveMagicEntity{
         ActiveMagicEntity::Kind::Trap, spell->attribute, true,
-        spell->nullifiable, place, {0, 0, 0}, dir, spell->radius, spell->damage,
-        spell->durationSec, spell->emissiveColor});
+        spell->nullifiable, false, false, place, {0, 0, 0}, dir, radius, damage,
+        duration, spell->emissiveColor});
     SpawnBurst(place, spell->emissiveColor, 12, 3.5f);
     break;
   }
   case SpellForm::Reinforcement: {
+    // Magia Espacial (Portal Curto / Blink): teleporte tático de fuga!
+    if (spell->attribute == MagicAttribute::Spatial && spell->range > 2.0f) {
+      Vector3 flatDir{dir.x, 0.0f, dir.z};
+      if (Vector3LengthSqr(flatDir) < 1e-4f)
+        flatDir = {0, 0, 1};
+      flatDir = Vector3Normalize(flatDir);
+      outReport.spatialTeleported = true;
+      outReport.teleportTarget =
+          Vector3Add(playerPos, Vector3Scale(flatDir, spell->range));
+      SpawnBurst(Vector3Add(playerPos, {0, 1.0f, 0}), spell->emissiveColor, 18,
+                 6.0f);
+      SpawnBurst(Vector3Add(outReport.teleportTarget, {0, 1.0f, 0}),
+                 spell->emissiveColor, 18, 6.0f);
+      break;
+    }
+    // Água (Armadura Líquida): reforça Mana Skin imediatamente!
+    if (spell->attribute == MagicAttribute::Water && g->allowsManaSkin) {
+      state.manaSkinActive = true;
+      state.manaSkinHp = state.manaSkinMax;
+    }
     state.speedMultiplier = std::max(1.25f, spell->speed);
-    state.reinforcementTimer = spell->durationSec;
+    state.reinforcementTimer = duration;
     SpawnBurst(Vector3Add(playerPos, {0, 1.0f, 0}), spell->emissiveColor, 16,
                5.5f);
     break;
@@ -164,7 +205,7 @@ bool MagicSystem::CastPlayerSlot(PlayerMagicState &state, int slotIdx,
     const Vector3 place = Vector3Add(origin, Vector3Scale(dir, 2.5f));
     active_.Emplace(ActiveMagicEntity{
         ActiveMagicEntity::Kind::AntiMagicSlash, spell->attribute, true, false,
-        place, {0, 0, 0}, dir, spell->radius, spell->damage, spell->durationSec,
+        false, false, place, {0, 0, 0}, dir, radius, damage, duration,
         spell->emissiveColor});
     SpawnBurst(place, spell->emissiveColor, 16, 6.0f);
     break;
@@ -179,7 +220,8 @@ void MagicSystem::SpawnEnemySpell(Vector3 origin, Vector3 dir, Color col,
       (Vector3LengthSqr(dir) > 1e-5f) ? Vector3Normalize(dir) : Vector3{0, 0, 1};
   active_.Emplace(ActiveMagicEntity{
       ActiveMagicEntity::Kind::Projectile, MagicAttribute::Chains, false, true,
-      origin, Vector3Scale(d, 22.0f), d, 0.45f, damage, 3.0f, col});
+      false, false, origin, Vector3Scale(d, 22.0f), d, 0.45f, damage, 3.0f,
+      col});
 }
 
 void MagicSystem::Step(float dt, PlayerMagicState &playerState,
@@ -240,6 +282,33 @@ void MagicSystem::Step(float dt, PlayerMagicState &playerState,
     }
 
     if (m.kind == ActiveMagicEntity::Kind::Projectile) {
+      // Runa Teleguiada (Mana Method): curva suavemente para o Inquisidor mais próximo
+      if (m.fromPlayer && m.homing && !inquisitorPositions.empty()) {
+        float bestD = 18.0f;
+        int bestK = -1;
+        for (size_t k = 0; k < inquisitorPositions.size(); ++k) {
+          if (inquisitorHps[k] <= 0.0f)
+            continue;
+          const float d = Vector3Distance(
+              m.position, Vector3Add(inquisitorPositions[k], {0, 1.0f, 0}));
+          if (d < bestD) {
+            bestD = d;
+            bestK = static_cast<int>(k);
+          }
+        }
+        if (bestK >= 0) {
+          const float spd = Vector3Length(m.velocity);
+          const Vector3 desired = Vector3Normalize(Vector3Subtract(
+              Vector3Add(inquisitorPositions[static_cast<size_t>(bestK)],
+                         {0, 1.0f, 0}),
+              m.position));
+          const Vector3 curDir = Vector3Normalize(m.velocity);
+          const Vector3 blended = Vector3Normalize(
+              Vector3Lerp(curDir, desired, std::clamp(dt * 6.5f, 0.0f, 1.0f)));
+          m.velocity = Vector3Scale(blended, spd);
+        }
+      }
+
       const Vector3 nextPos = Vector3Add(m.position, Vector3Scale(m.velocity, dt));
       engine::RaycastHit wallHit{};
       const float stepLen = Vector3Distance(m.position, nextPos);
@@ -265,8 +334,10 @@ void MagicSystem::Step(float dt, PlayerMagicState &playerState,
             inquisitorHps[k] -= m.damage;
             ++outReport.inquisitorsHit;
             SpawnBurst(m.position, m.color, 14, 6.5f);
-            hitSomething = true;
-            break;
+            if (!m.pierce) {
+              hitSomething = true;
+              break;
+            }
           }
         }
         // Dano ao selo do cofre (ex.: Fogo derrete tranca)
