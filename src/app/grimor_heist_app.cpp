@@ -339,8 +339,8 @@ void GrimorHeistApp::FixedUpdate(engine::EngineContext &ctx, float fixedDt) {
       if (!surrendered_) {
         if (IsKeyDown(KEY_W)) move = Vector3Add(move, fwd);
         if (IsKeyDown(KEY_S)) move = Vector3Subtract(move, fwd);
-        if (IsKeyDown(KEY_D)) move = Vector3Subtract(move, right);
-        if (IsKeyDown(KEY_A)) move = Vector3Add(move, right);
+        if (IsKeyDown(KEY_D)) move = Vector3Add(move, right);
+        if (IsKeyDown(KEY_A)) move = Vector3Subtract(move, right);
       }
       if (Vector3LengthSqr(move) > 1e-4f) {
         sprinting_ = IsKeyDown(KEY_LEFT_SHIFT);
