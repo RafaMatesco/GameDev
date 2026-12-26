@@ -125,6 +125,7 @@ public:
   Vector3 BankPos() const { return bankPos_; }
   Vector3 LecternPos() const { return lecternPos_; }
   const std::vector<Vector3> &FencePositions() const { return fencePositions_; }
+  const std::vector<StreetLamp> &Lamps() const { return lamps_; }
 
   void StepWorld(float dt, Vector3 playerPos, bool playerInVehicle,
                  PlayerRole role, int &saturationLevel, int &bountyCount,
@@ -137,7 +138,8 @@ public:
                           engine::Entity vehicleEnt, bool inVehicle,
                           bool firstPerson, PlayerRole role,
                           bool surrendered, int cloakStyleIdx = 0,
-                          bool skipCharacterBlockouts = false) const;
+                          bool skipCharacterBlockouts = false,
+                          bool skipWorldProps = false) const;
 
   VaultState &Vault() { return vault_; }
   const VaultState &Vault() const { return vault_; }

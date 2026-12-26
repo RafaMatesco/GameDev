@@ -23,6 +23,7 @@ add_library(grimor_heist_core STATIC
     src/net/game_session_net.cpp
     src/world/character_rig_manager.cpp
     src/world/vespera_world.cpp
+    src/world/world_assets_manager.cpp
     src/ui/game_hud.cpp
     src/app/grimor_heist_app.cpp
 )

@@ -9,6 +9,7 @@
 #include "../ui/game_hud.h"
 #include "../world/character_rig_manager.h"
 #include "../world/vespera_world.h"
+#include "../world/world_assets_manager.h"
 
 #include "engine/core/game_app.h"
 #include "engine/scene/components.h"
@@ -61,6 +62,7 @@ private:
   GameSessionNet net_;
   VesperaWorld world_;
   CharacterRigManager rigs_;
+  WorldAssetsManager worldAssets_;
   GameHud hud_;
 
   // Estado do jogador & câmera (1P + 3P com troca de ombro Esq/Dir!)

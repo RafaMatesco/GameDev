@@ -482,14 +482,17 @@ void MagicSystem::Step(float dt, PlayerMagicState &playerState,
 
 void MagicSystem::SubmitVisuals(engine::RenderingServer &renderer,
                                 const PlayerMagicState &playerState,
-                                Vector3 playerPos, bool firstPerson) const {
+                                Vector3 playerPos, bool firstPerson,
+                                bool skipGrimoireBox) const {
   const GrimoireDef *g = ActiveGrimoire(playerState);
   if (g) {
     // Grimório flutuante luminoso (visível em 3ª pessoa)
     if (!firstPerson) {
       const Color col = g->emissiveColor;
-      renderer.SubmitVfxBox(
-          {playerState.floatingGrimoirePos, {0.26f, 0.34f, 0.08f}, col, false});
+      if (!skipGrimoireBox) {
+        renderer.SubmitVfxBox(
+            {playerState.floatingGrimoirePos, {0.26f, 0.34f, 0.08f}, col, false});
+      }
       renderer.SubmitVfxRing(
           {playerState.floatingGrimoirePos,
            0.35f + (playerState.castGlowTimer > 0.0f ? 0.25f : 0.0f), col, 16});

@@ -37,6 +37,8 @@ bool GrimorHeistApp::OnInit(engine::EngineContext &ctx) {
   magic_.Init(db_);
   sfx_.Init(gameRoot_ / "assets", ctx.audio);
   rigs_.Init(gameRoot_ / "assets", ctx.assets, ctx.renderer);
+  worldAssets_.Init(gameRoot_ / "assets", ctx.assets, ctx.renderer);
+  hud_.Init(gameRoot_ / "assets");
   magic_.EquipGrimoire(magicState_, 0);
   if (const GrimoireDef *g = magic_.ActiveGrimoire(magicState_)) {
     inv_.equipment.boundGrimoireId = g->id;
@@ -890,9 +892,58 @@ void GrimorHeistApp::Render(engine::EngineContext &ctx, float) {
   ctx.renderer.BeginScene(camera_, Color{10, 12, 20, 255}, sw, sh);
 
   const bool useRealRigs = rigs_.IsReady();
+  const bool useRealWorld = worldAssets_.IsReady();
   world_.SubmitSceneVisuals(ctx.renderer, scene_, playerEnt_, vehicleEnt_,
                             inVehicle_, firstPerson_, role_, surrendered_,
-                            profile_.cloakStyleIdx, useRealRigs);
+                            profile_.cloakStyleIdx, useRealRigs, useRealWorld);
+  if (useRealWorld) {
+    worldAssets_.SubmitZoneScenery(ctx.renderer, ctx.assets,
+                                   world_.ActiveZone());
+    for (const auto &l : world_.Lamps()) {
+      worldAssets_.SubmitLamp(ctx.renderer, ctx.assets, l.pos, l.color);
+    }
+    if (world_.ActiveZone() == WorldZone::Vespera) {
+      // Veículo Fukurou Runic 3D
+      if (const auto *vt = scene_.Get<engine::Transform3D>(vehicleEnt_)) {
+        worldAssets_.SubmitVehicle(ctx.renderer, ctx.assets, vt->position,
+                                   vt->rotationDeg.y);
+      }
+      // Cilindros de Mana Bruta 3D no Cofre do Empório
+      for (int c = 0; c < world_.Vault().remainingCanisters; ++c) {
+        const Vector3 cp{world_.Vault().position.x + (c - 1) * 0.75f, 0.0f,
+                         world_.Vault().position.z};
+        worldAssets_.SubmitManaCanister(ctx.renderer, ctx.assets, cp);
+      }
+      // Obelisco do Cofre Lendário Abissal
+      worldAssets_.SubmitAbyssalVault(ctx.renderer, ctx.assets,
+                                      world_.AbyssalVault().position,
+                                      world_.AbyssalVault().sealed,
+                                      world_.AbyssalVault().looted);
+      // Portais Rúnicos 3D (Torre dos Grimórios, Esconderijo, Bastilha)
+      worldAssets_.SubmitPortal(ctx.renderer, ctx.assets,
+                                world_.TowerPortalPos(), 0.0f,
+                                {155, 95, 255, 255});
+      worldAssets_.SubmitPortal(ctx.renderer, ctx.assets,
+                                world_.HideoutPortalPos(), 0.0f,
+                                {75, 245, 195, 255});
+      worldAssets_.SubmitPortal(ctx.renderer, ctx.assets,
+                                world_.BastilleGatePos(), 0.0f,
+                                {245, 65, 85, 255});
+    } else if (world_.ActiveZone() == WorldZone::GrimoireTower) {
+      worldAssets_.SubmitPortal(ctx.renderer, ctx.assets,
+                                world_.TowerPortalPos(), 0.0f,
+                                {80, 235, 255, 255});
+      // Grimório flutuante sobre o pedestal da Torre
+      worldAssets_.SubmitFloatingGrimoire(
+          ctx.renderer, ctx.assets,
+          Vector3Add(world_.LecternPos(), {0.0f, 1.95f, 0.0f}),
+          elapsedSec_ * 35.0f, elapsedSec_, {195, 95, 255, 255});
+    } else if (world_.ActiveZone() == WorldZone::Hideout) {
+      worldAssets_.SubmitPortal(ctx.renderer, ctx.assets,
+                                world_.Hideout().exitPortalPos, 0.0f,
+                                {80, 210, 255, 255});
+    }
+  }
   if (useRealRigs) {
     // 1. Jogador 3D animado com roupa modular (Ranger ou Peasant no Claustro) + arma em hand_r
     if (!inVehicle_ && !firstPerson_) {
@@ -965,7 +1016,15 @@ void GrimorHeistApp::Render(engine::EngineContext &ctx, float) {
     }
   }
   if (world_.ActiveZone() != WorldZone::ContainmentCloister) {
-    magic_.SubmitVisuals(ctx.renderer, magicState_, playerPos, firstPerson_);
+    magic_.SubmitVisuals(ctx.renderer, magicState_, playerPos, firstPerson_,
+                         useRealWorld);
+    if (useRealWorld && !firstPerson_) {
+      if (const GrimoireDef *ag = magic_.ActiveGrimoire(magicState_)) {
+        worldAssets_.SubmitFloatingGrimoire(
+            ctx.renderer, ctx.assets, magicState_.floatingGrimoirePos,
+            playerYawDeg_, elapsedSec_, ag->emissiveColor);
+      }
+    }
   }
   net_.SubmitRemoteVisuals(ctx.renderer, useRealRigs);
 
@@ -1096,6 +1155,8 @@ void GrimorHeistApp::OnShutdown(engine::EngineContext &ctx) {
   net_.Stop();
   SaveProfile();
   ctx.window.SetCursorLocked(false);
+  hud_.Shutdown();
+  worldAssets_.Shutdown(ctx.assets);
   rigs_.Shutdown(ctx.assets);
   magic_.Reset();
 }

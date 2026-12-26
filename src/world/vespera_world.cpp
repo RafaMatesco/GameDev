@@ -436,7 +436,8 @@ void VesperaWorld::SubmitSceneVisuals(engine::RenderingServer &renderer,
                                       bool inVehicle, bool firstPerson,
                                       PlayerRole role, bool surrendered,
                                       int cloakStyleIdx,
-                                      bool skipCharacterBlockouts) const {
+                                      bool skipCharacterBlockouts,
+                                      bool skipWorldProps) const {
   // Prédios/estruturas + linhas rúnicas neon
   for (const auto &b : blocks_) {
     renderer.SubmitVfxBox({b.center, b.size, b.color, false});
@@ -449,11 +450,13 @@ void VesperaWorld::SubmitSceneVisuals(engine::RenderingServer &renderer,
     }
   }
 
-  // Postes rúnicos + luzes pontuais
-  for (const auto &l : lamps_) {
-    renderer.SubmitVfxBeam({{l.pos.x, 0.0f, l.pos.z}, l.pos, 0.10f, {32, 35, 46, 255}});
-    renderer.SubmitVfxOrb({l.pos, 0.28f, l.color, WHITE, 0.55f});
-    renderer.SubmitPointLight({l.pos, l.color, 18.0f, 1.35f});
+  // Postes rúnicos + luzes pontuais (quando não substituídos por gothic_lamp.glb)
+  if (!skipWorldProps) {
+    for (const auto &l : lamps_) {
+      renderer.SubmitVfxBeam({{l.pos.x, 0.0f, l.pos.z}, l.pos, 0.10f, {32, 35, 46, 255}});
+      renderer.SubmitVfxOrb({l.pos, 0.28f, l.color, WHITE, 0.55f});
+      renderer.SubmitPointLight({l.pos, l.color, 18.0f, 1.35f});
+    }
   }
 
   if (zone_ == WorldZone::Vespera) {
@@ -462,10 +465,12 @@ void VesperaWorld::SubmitSceneVisuals(engine::RenderingServer &renderer,
         vault_.sealed ? Color{215, 65, 255, 255} : Color{70, 235, 165, 255};
     renderer.SubmitVfxRing(
         {{vault_.position.x, 0.08f, vault_.position.z}, 2.4f, vaultCol, 28});
-    for (int c = 0; c < vault_.remainingCanisters; ++c) {
-      const Vector3 cp{vault_.position.x + (c - 1) * 0.75f, 0.45f,
-                       vault_.position.z};
-      renderer.SubmitVfxBox({cp, {0.42f, 0.78f, 0.42f}, {75, 210, 255, 255}, false});
+    if (!skipWorldProps) {
+      for (int c = 0; c < vault_.remainingCanisters; ++c) {
+        const Vector3 cp{vault_.position.x + (c - 1) * 0.75f, 0.45f,
+                         vault_.position.z};
+        renderer.SubmitVfxBox({cp, {0.42f, 0.78f, 0.42f}, {75, 210, 255, 255}, false});
+      }
     }
 
     // Cofre Lendário com Selo Abissal (exige Estágio Arcano!)
@@ -476,7 +481,7 @@ void VesperaWorld::SubmitSceneVisuals(engine::RenderingServer &renderer,
          2.6f,
          abCol,
          30});
-    if (!abyssalVault_.looted) {
+    if (!skipWorldProps && !abyssalVault_.looted) {
       renderer.SubmitVfxOrb(
           {{abyssalVault_.position.x, 1.35f, abyssalVault_.position.z},
            0.42f,
@@ -493,22 +498,24 @@ void VesperaWorld::SubmitSceneVisuals(engine::RenderingServer &renderer,
     // Receptadores ($) espalhados por Vespera
     for (const auto &fp : fencePositions_) {
       renderer.SubmitVfxRing({{fp.x, 0.08f, fp.z}, 2.0f, {65, 240, 145, 255}, 24});
-      renderer.SubmitVfxOrb({{fp.x, 1.6f, fp.z}, 0.32f, {65, 240, 145, 255}, WHITE, 0.5f});
+      renderer.SubmitVfxOrb({{fp.x, 2.85f, fp.z}, 0.26f, {65, 240, 145, 255}, WHITE, 0.5f});
     }
 
     // Portal para a Torre dos Grimórios (Hub Seguro), Esconderijo e Bastilha
-    renderer.SubmitVfxRing({{towerPortalPos_.x, 0.1f, towerPortalPos_.z}, 2.2f, {155, 95, 255, 255}, 28});
-    renderer.SubmitVfxWireCylinder({{towerPortalPos_.x, 1.8f, towerPortalPos_.z}, 1.3f, 1.3f, 3.4f, 16, {155, 95, 255, 220}});
-    renderer.SubmitVfxRing({{hideoutPortalPos_.x, 0.1f, hideoutPortalPos_.z}, 2.0f, {75, 245, 195, 255}, 24});
-    renderer.SubmitVfxRing({{bastilleGatePos_.x, 0.1f, bastilleGatePos_.z}, 2.0f, {245, 65, 85, 255}, 24});
+    if (!skipWorldProps) {
+      renderer.SubmitVfxRing({{towerPortalPos_.x, 0.1f, towerPortalPos_.z}, 2.2f, {155, 95, 255, 255}, 28});
+      renderer.SubmitVfxWireCylinder({{towerPortalPos_.x, 1.8f, towerPortalPos_.z}, 1.3f, 1.3f, 3.4f, 16, {155, 95, 255, 220}});
+      renderer.SubmitVfxRing({{hideoutPortalPos_.x, 0.1f, hideoutPortalPos_.z}, 2.0f, {75, 245, 195, 255}, 24});
+      renderer.SubmitVfxRing({{bastilleGatePos_.x, 0.1f, bastilleGatePos_.z}, 2.0f, {245, 65, 85, 255}, 24});
 
-    // Veículo Rúnico
-    if (const auto *vt = scene.Get<engine::Transform3D>(vehicleEnt)) {
-      const Vector3 vp = vt->position;
-      renderer.SubmitVfxBox({{vp.x, vp.y + 0.65f, vp.z}, {2.1f, 0.95f, 4.2f}, {22, 24, 34, 255}, false});
-      renderer.SubmitVfxBox({{vp.x, vp.y + 1.25f, vp.z - 0.15f}, {1.75f, 0.55f, 2.1f}, {30, 35, 50, 255}, false});
-      renderer.SubmitVfxBox({{vp.x, vp.y + 0.42f, vp.z}, {2.18f, 0.12f, 4.28f}, {80, 200, 255, 255}, false});
-      renderer.SubmitPointLight({{vp.x, vp.y + 1.1f, vp.z}, {80, 195, 255, 255}, 9.0f, 1.0f});
+      // Veículo Rúnico (fallback blockout)
+      if (const auto *vt = scene.Get<engine::Transform3D>(vehicleEnt)) {
+        const Vector3 vp = vt->position;
+        renderer.SubmitVfxBox({{vp.x, vp.y + 0.65f, vp.z}, {2.1f, 0.95f, 4.2f}, {22, 24, 34, 255}, false});
+        renderer.SubmitVfxBox({{vp.x, vp.y + 1.25f, vp.z - 0.15f}, {1.75f, 0.55f, 2.1f}, {30, 35, 50, 255}, false});
+        renderer.SubmitVfxBox({{vp.x, vp.y + 0.42f, vp.z}, {2.18f, 0.12f, 4.28f}, {80, 200, 255, 255}, false});
+        renderer.SubmitPointLight({{vp.x, vp.y + 1.1f, vp.z}, {80, 195, 255, 255}, 9.0f, 1.0f});
+      }
     }
   } else if (zone_ == WorldZone::ContainmentCloister) {
     // Fragmentos de mana brilhantes para Ruptura de Selo ativa

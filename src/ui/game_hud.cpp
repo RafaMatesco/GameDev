@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <functional>
 
 namespace grimor {
 
@@ -17,9 +18,18 @@ constexpr Color kAccentLime{165, 235, 75, 255};
 constexpr Color kManaBlue{70, 195, 255, 255};
 constexpr Color kManaViolet{175, 95, 255, 255};
 
+void DrawIconFit(const Texture2D *tex, Rectangle dst, Color tint = WHITE) {
+  if (!tex || tex->id == 0)
+    return;
+  const Rectangle src{0.0f, 0.0f, static_cast<float>(tex->width),
+                      static_cast<float>(tex->height)};
+  DrawTexturePro(*tex, src, dst, {0.0f, 0.0f}, 0.0f, tint);
+}
+
 void DrawGridPanel(Rectangle area, GridInventory &grid, const GameDatabase &db,
                    Vector2 mouse, bool ctrlClick, GridInventory *transferDst,
-                   PlayerInventoryState *invState) {
+                   PlayerInventoryState *invState,
+                   const std::function<const Texture2D *(const std::string &)> &iconLookup) {
   const float cellW = area.width / static_cast<float>(grid.Cols());
   const float cellH = area.height / static_cast<float>(grid.Rows());
 
@@ -54,10 +64,16 @@ void DrawGridPanel(Rectangle area, GridInventory &grid, const GameDatabase &db,
     DrawRectangleLinesEx(r, hov ? 2.0f : 1.0f, rCol);
 
     if (def) {
+      if (const Texture2D *ico = iconLookup ? iconLookup(def->id) : nullptr) {
+        const float sz = std::min(r.width, r.height) - 8.0f;
+        const Rectangle ir{r.x + (r.width - sz) * 0.5f,
+                           r.y + (r.height - sz) * 0.5f, sz, sz};
+        DrawIconFit(ico, ir, Color{255, 255, 255, 230});
+      }
       char shortName[16]{};
       std::snprintf(shortName, sizeof(shortName), "%.11s",
                     def->displayName.c_str());
-      DrawText(shortName, static_cast<int>(r.x + 4), static_cast<int>(r.y + 5),
+      DrawText(shortName, static_cast<int>(r.x + 4), static_cast<int>(r.y + 4),
                10, WHITE);
     }
     if (inst.count > 1) {
@@ -77,6 +93,73 @@ void DrawGridPanel(Rectangle area, GridInventory &grid, const GameDatabase &db,
 }
 
 } // namespace
+
+void GameHud::Init(const std::filesystem::path &assetsRoot) {
+  const auto dir = assetsRoot / "icons";
+  auto loadIf = [&](const char *name) -> Texture2D {
+    const auto p = dir / name;
+    if (!std::filesystem::exists(p))
+      return Texture2D{};
+    Texture2D t = LoadTexture(p.string().c_str());
+    if (t.id != 0)
+      SetTextureFilter(t, TEXTURE_FILTER_BILINEAR);
+    return t;
+  };
+  icons_.gem = loadIf("gem.png");
+  icons_.gold = loadIf("gold.png");
+  icons_.grimoire = loadIf("grimoire.png");
+  icons_.potion = loadIf("potion.png");
+  icons_.relic = loadIf("relic.png");
+  icons_.rune = loadIf("rune.png");
+  icons_.canister = loadIf("icon_canister.jpg");
+  icons_.antimagic = loadIf("icon_antimagic.jpg");
+  icons_.fire = loadIf("icon_fire.jpg");
+  icons_.gravity = loadIf("icon_gravity.jpg");
+}
+
+void GameHud::Shutdown() {
+  auto unloadIf = [](Texture2D &t) {
+    if (t.id != 0) {
+      UnloadTexture(t);
+      t = Texture2D{};
+    }
+  };
+  unloadIf(icons_.gem);
+  unloadIf(icons_.gold);
+  unloadIf(icons_.grimoire);
+  unloadIf(icons_.potion);
+  unloadIf(icons_.relic);
+  unloadIf(icons_.rune);
+  unloadIf(icons_.canister);
+  unloadIf(icons_.antimagic);
+  unloadIf(icons_.fire);
+  unloadIf(icons_.gravity);
+}
+
+const Texture2D *GameHud::ResolveItemIcon(const std::string &itemId) const {
+  if (itemId == "mana_canister") return &icons_.canister;
+  if (itemId == "mana_potion" || itemId == "ether_vial") return &icons_.potion;
+  if (itemId == "forbidden_page") return &icons_.grimoire;
+  if (itemId == "seal_catalyst") return &icons_.rune;
+  if (itemId == "runic_ring") return &icons_.gem;
+  if (itemId.find("gold") != std::string::npos) return &icons_.gold;
+  return &icons_.relic;
+}
+
+const Texture2D *GameHud::ResolveAttributeIcon(MagicAttribute attr) const {
+  switch (attr) {
+  case MagicAttribute::Fire: return &icons_.fire;
+  case MagicAttribute::Gravity: return &icons_.gravity;
+  case MagicAttribute::AntiMagic: return &icons_.antimagic;
+  case MagicAttribute::Darkness: return &icons_.antimagic;
+  case MagicAttribute::Spatial: return &icons_.rune;
+  case MagicAttribute::Wind: return &icons_.gem;
+  case MagicAttribute::Water: return &icons_.potion;
+  case MagicAttribute::Paint: return &icons_.relic;
+  case MagicAttribute::Chains: return &icons_.gold;
+  }
+  return &icons_.grimoire;
+}
 
 HudActions GameHud::Render(const HudContext &hctx, const GameDatabase &db,
                            const PlayerMagicState &magic,
@@ -472,9 +555,16 @@ void GameHud::DrawBottomRightHotbar(
                                    active ? 2.0f : 1.0f);
 
     if (i < 4 && g) {
+      if (const Texture2D *attrIco = ResolveAttributeIcon(g->attribute)) {
+        const float isz = 24.0f;
+        DrawIconFit(attrIco,
+                    {r.x + r.width - isz - 4.0f, r.y + (r.height - isz) * 0.5f,
+                     isz, isz},
+                    Color{255, 255, 255, 215});
+      }
       if (const SpellDef *sp = db.FindSpell(g->pages[static_cast<size_t>(i)])) {
         char nm[16]{};
-        std::snprintf(nm, sizeof(nm), i < 2 ? "%.12s" : "%.5s",
+        std::snprintf(nm, sizeof(nm), i < 2 ? "%.10s" : "%.4s",
                       sp->displayName.c_str());
         DrawText(nm, static_cast<int>(r.x + 5), static_cast<int>(r.y + 6), 11,
                  WHITE);
@@ -488,11 +578,15 @@ void GameHud::DrawBottomRightHotbar(
         }
       }
     } else if (i == 4) {
-      DrawText("MANA", static_cast<int>(r.x + 5), static_cast<int>(r.y + 14),
-               10, kManaBlue);
+      DrawIconFit(&icons_.potion, {r.x + 9, r.y + 6, 28, 28},
+                  Color{120, 210, 255, 235});
+      DrawText("MANA", static_cast<int>(r.x + 8), static_cast<int>(r.y + 30),
+               9, kManaBlue);
     } else if (i == 5) {
-      DrawText("CURA", static_cast<int>(r.x + 6), static_cast<int>(r.y + 14),
-               10, kAccentLime);
+      DrawIconFit(&icons_.potion, {r.x + 9, r.y + 6, 28, 28},
+                  Color{165, 255, 140, 235});
+      DrawText("CURA", static_cast<int>(r.x + 9), static_cast<int>(r.y + 30),
+               9, kAccentLime);
     }
 
     char num[4];
@@ -649,8 +743,11 @@ void GameHud::DrawInventory3Col(const HudContext &hctx, const GameDatabase &db,
            static_cast<int>(col1.y + 39), 12,
            hctx.vehicleTabCargo ? BLACK : WHITE);
 
+  const auto iconLookup = [this](const std::string &id) {
+    return ResolveItemIcon(id);
+  };
   DrawGridPanel({col1.x + 12, col1.y + 64, 246, 355}, vehGrid, db, mouse,
-                ctrlClick, &inv.bag, &inv);
+                ctrlClick, &inv.bag, &inv, iconLookup);
 
   if (engine::HudRenderer::DrawButton(
           {col1.x + 120, col1.y + col1.height - 34, 138, 24}, "[E] PEGAR TUDO",
@@ -670,7 +767,7 @@ void GameHud::DrawInventory3Col(const HudContext &hctx, const GameDatabase &db,
            static_cast<int>(col2.y + 12), 13, Color{195, 205, 225, 255});
 
   DrawGridPanel({col2.x + 12, col2.y + 38, 246, 381}, inv.bag, db, mouse,
-                ctrlClick, &vehGrid, &inv);
+                ctrlClick, &vehGrid, &inv, iconLookup);
   DrawText("[CTRL+CLIQUE] TRANSFERENCIA RAPIDA", static_cast<int>(col2.x + 14),
            static_cast<int>(col2.y + col2.height - 26), 10,
            Color{185, 195, 215, 220});
@@ -686,6 +783,12 @@ void GameHud::DrawInventory3Col(const HudContext &hctx, const GameDatabase &db,
   engine::HudRenderer::DrawPanel({col3.x + 12, col3.y + 38, 272, 62},
                                  Color{28, 22, 42, 220},
                                  eqG ? eqG->emissiveColor : kManaViolet, 1.5f);
+  if (eqG) {
+    DrawIconFit(ResolveAttributeIcon(eqG->attribute),
+                {col3.x + 230, col3.y + 47, 44, 44});
+  } else {
+    DrawIconFit(&icons_.grimoire, {col3.x + 230, col3.y + 47, 44, 44});
+  }
   DrawText("GRIMORIO VINCULADO (ALMA)", static_cast<int>(col3.x + 20),
            static_cast<int>(col3.y + 46), 10, Color{200, 210, 230, 220});
   DrawText(eqG ? eqG->displayName.c_str() : "Nenhum",
@@ -718,7 +821,7 @@ void GameHud::DrawInventory3Col(const HudContext &hctx, const GameDatabase &db,
   DrawText("BOLSO SELADO (PROTEGIDO)", static_cast<int>(col3.x + 12),
            static_cast<int>(col3.y + 252), 12, kManaBlue);
   DrawGridPanel({col3.x + 132, col3.y + 274, 152, 144}, inv.sealedPouch, db,
-                mouse, ctrlClick, &inv.bag, &inv);
+                mouse, ctrlClick, &inv.bag, &inv, iconLookup);
 
   if (engine::HudRenderer::DrawButton(
           {col3.x + col3.width - 110, col3.y + col3.height - 34, 98, 24},

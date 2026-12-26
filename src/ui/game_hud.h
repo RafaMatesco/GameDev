@@ -8,6 +8,7 @@
 
 #include "engine/ui/hud_renderer.h"
 
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -69,6 +70,9 @@ struct HudActions {
 
 class GameHud {
 public:
+  void Init(const std::filesystem::path &assetsRoot);
+  void Shutdown();
+
   HudActions Render(const HudContext &hctx, const GameDatabase &db,
                     const PlayerMagicState &magic,
                     PlayerInventoryState &inv, const VesperaWorld &world,
@@ -77,6 +81,22 @@ public:
                     Vector3 vehiclePos) const;
 
 private:
+  struct IconBank {
+    Texture2D gem{};
+    Texture2D gold{};
+    Texture2D grimoire{};
+    Texture2D potion{};
+    Texture2D relic{};
+    Texture2D rune{};
+    Texture2D canister{};
+    Texture2D antimagic{};
+    Texture2D fire{};
+    Texture2D gravity{};
+  };
+
+  const Texture2D *ResolveItemIcon(const std::string &itemId) const;
+  const Texture2D *ResolveAttributeIcon(MagicAttribute attr) const;
+
   void DrawMinimap(const HudContext &hctx, const VesperaWorld &world,
                    Vector3 vehiclePos) const;
   void DrawCompass(const HudContext &hctx, Vector3 objectivePos) const;
@@ -98,6 +118,8 @@ private:
                               HudActions &out) const;
   void DrawBankOverlay(const HudContext &hctx, const PlayerInventoryState &inv,
                        HudActions &out) const;
+
+  IconBank icons_{};
 };
 
 } // namespace grimor

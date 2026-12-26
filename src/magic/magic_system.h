@@ -107,7 +107,7 @@ public:
 
   void SubmitVisuals(engine::RenderingServer &renderer,
                      const PlayerMagicState &playerState, Vector3 playerPos,
-                     bool firstPerson) const;
+                     bool firstPerson, bool skipGrimoireBox = false) const;
 
   size_t ActiveMagicCount() const { return active_.Size(); }
 
