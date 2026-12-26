@@ -1,0 +1,22 @@
+{
+  "auraStyleIdx": 0,
+  "bankEther": 6000,
+  "boundGrimoireId": "grimoire_darkness",
+  "cloakStyleIdx": 4,
+  "eclipseCount": 0,
+  "essenceXp": 496,
+  "hideoutTrapsPlaced": 6,
+  "inquisitorRank": 0,
+  "inquisitorXp": 120,
+  "magicStage": 6,
+  "purifiedEther": 21035,
+  "sealedBreaksCompleted": 1,
+  "sealedPouch": [],
+  "slotRunes": [
+    "",
+    "rune_homing",
+    "rune_area",
+    "rune_pierce"
+  ],
+  "version": 2
+}

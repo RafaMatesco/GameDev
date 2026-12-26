@@ -114,9 +114,12 @@ void WorldAssetsManager::BuildVesperaLayout() {
 
   // 2. Fachada gótica do Empório do Selo (norte, z = -28)
   const Color gothicStone{145, 148, 170, 255};
-  add(wallArch_, {0.0f, 0.0f, -27.7f}, 0.0f, {2.8f, 2.2f, 2.0f}, gothicStone, 18.0f);
-  add(pillar_, {-5.8f, 0.0f, -27.5f}, 0.0f, {1.1f, 2.4f, 1.1f}, gothicStone, 18.0f);
-  add(pillar_, {5.8f, 0.0f, -27.5f}, 0.0f, {1.1f, 2.4f, 1.1f}, gothicStone, 18.0f);
+  add(wallArch_, {0.0f, 0.0f, -27.7f}, 0.0f, {2.8f, 2.2f, 2.0f}, gothicStone,
+      18.0f);
+  add(pillar_, {-5.8f, 0.0f, -27.5f}, 0.0f, {1.1f, 2.4f, 1.1f}, gothicStone,
+      18.0f);
+  add(pillar_, {5.8f, 0.0f, -27.5f}, 0.0f, {1.1f, 2.4f, 1.1f}, gothicStone,
+      18.0f);
   add(banner2_, {-5.8f, 3.8f, -26.5f}, 0.0f, {1.4f, 1.4f, 1.4f},
       {210, 110, 255, 255});
   add(banner2_, {5.8f, 3.8f, -26.5f}, 0.0f, {1.4f, 1.4f, 1.4f},
@@ -132,8 +135,10 @@ void WorldAssetsManager::BuildVesperaLayout() {
       {110, 125, 160, 255}, 28.0f);
   add(roofTower_, {28.0f, 14.0f, -10.0f}, 0.0f, {3.0f, 2.4f, 3.6f},
       {135, 115, 130, 255}, 28.0f);
-  add(chimney_, {-22.0f, 15.5f, -6.0f}, 0.0f, {1.8f, 2.2f, 1.8f}, gothicStone, 20.0f);
-  add(chimney_, {24.0f, 13.5f, -4.0f}, 0.0f, {1.8f, 2.2f, 1.8f}, gothicStone, 20.0f);
+  add(chimney_, {-22.0f, 15.5f, -6.0f}, 0.0f, {1.8f, 2.2f, 1.8f}, gothicStone,
+      20.0f);
+  add(chimney_, {24.0f, 13.5f, -4.0f}, 0.0f, {1.8f, 2.2f, 1.8f}, gothicStone,
+      20.0f);
 
   // Colunas e grades de ferro ornamentadas margeando a avenida
   for (float z : {-20.0f, -10.0f, 0.0f, 10.0f}) {
@@ -146,7 +151,8 @@ void WorldAssetsManager::BuildVesperaLayout() {
   add(pillar_, {19.5f, 0.0f, -15.0f}, 0.0f, {0.9f, 1.8f, 0.9f}, gothicStone);
 
   // 4. Receptadores ($) — barracas sombrias com sacos, caixas e ouro
-  for (Vector3 fp : {Vector3{24.0f, 0.0f, 16.0f}, Vector3{-22.0f, 0.0f, 12.0f}}) {
+  for (Vector3 fp :
+       {Vector3{24.0f, 0.0f, 16.0f}, Vector3{-22.0f, 0.0f, 12.0f}}) {
     const float yaw = (fp.x > 0.0f) ? -90.0f : 90.0f;
     add(stall_, fp, yaw, {1.25f, 1.25f, 1.25f}, {165, 185, 175, 255});
     add(chestWood_, {fp.x + (fp.x > 0 ? -1.4f : 1.4f), 0.0f, fp.z + 1.1f}, yaw,
@@ -372,8 +378,7 @@ void WorldAssetsManager::SubmitAbyssalVault(engine::RenderingServer &renderer,
     cmd.rotationAxis = {0.0f, 1.0f, 0.0f};
     cmd.rotationDeg = 0.0f;
     cmd.scale = {1.0f, 1.0f, 1.0f};
-    cmd.tint =
-        sealed ? Color{255, 225, 235, 255} : Color{210, 175, 255, 255};
+    cmd.tint = sealed ? Color{255, 225, 235, 255} : Color{210, 175, 255, 255};
     cmd.cullRadius = 8.0f;
     renderer.SubmitStaticMesh(cmd);
   }
@@ -395,10 +400,10 @@ void WorldAssetsManager::SubmitPortal(engine::RenderingServer &renderer,
     cmd.rotationAxis = {0.0f, 1.0f, 0.0f};
     cmd.rotationDeg = yawDeg;
     cmd.scale = {1.0f, 1.0f, 1.0f};
-    cmd.tint = Color{
-        static_cast<unsigned char>(140 + trimColor.r * 115 / 255),
-        static_cast<unsigned char>(140 + trimColor.g * 115 / 255),
-        static_cast<unsigned char>(140 + trimColor.b * 115 / 255), 255};
+    cmd.tint =
+        Color{static_cast<unsigned char>(140 + trimColor.r * 115 / 255),
+              static_cast<unsigned char>(140 + trimColor.g * 115 / 255),
+              static_cast<unsigned char>(140 + trimColor.b * 115 / 255), 255};
     cmd.cullRadius = 8.0f;
     renderer.SubmitStaticMesh(cmd);
   }
