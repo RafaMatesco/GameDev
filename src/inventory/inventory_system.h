@@ -24,6 +24,7 @@ public:
   int Rows() const { return rows_; }
 
   bool CanPlaceAt(int x, int y, int w, int h, int ignoreIdx = -1) const;
+  bool TryPlaceExact(int x, int y, const ItemDef &def, int count = 1);
   bool TryAddItem(const ItemDef &def, int count = 1);
   bool RemoveIndex(size_t idx);
   void Clear() { items_.clear(); }
@@ -41,31 +42,25 @@ private:
 };
 
 struct EquipmentSlots {
-  std::string boundGrimoireId = "grimoire_fire"; // Soulbound (nunca perdido)
-  std::string focusWeapon = "Cajado Rúnico";
-  std::string cloakArmor = "Manto de Vespera";
-  std::string backpack = "Bolsa de Contrabandista";
+  std::string maskId = "ski_mask";
+  std::string primaryWeapon = "pistol_9mm";
+  std::string armorVest = "Colete Leve";
+  std::string backpack = "Mochila Tatica";
 };
 
 struct PlayerInventoryState {
   GridInventory bag{6, 8};
   GridInventory vehicleTrunk{6, 8};
   GridInventory vehicleCargo{6, 4};
-  GridInventory sealedPouch{2, 2}; // Protegido ao morrer!
+  GridInventory nightstandSafe{4, 4}; // Cofre/mesa da base (ou armazenamento seguro)
   EquipmentSlots equipment{};
-
-  int purifiedEther = 12500;
-  int markedEther = 0;
-  int magicStage = 9; // Estágio 9 -> 0
-  int essenceXp = 0;
 
   bool QuickTransfer(GridInventory &src, size_t idx, GridInventory &dst,
                      const GameDatabase &db);
   int TakeAll(GridInventory &src, GridInventory &dst, const GameDatabase &db);
 
-  // Rendição: perde apenas saque da bolsa (preserva equipamento e bolso selado)
+  // Rendição ou morte criminal: perde todo o saque carregado na mochila
   int LoseBagLootOnSurrender(const GameDatabase &db);
-  // Morte: perde bolsa (preserva Grimório vinculado e Bolso Selado)
   void OnDeathClearVulnerable();
 };
 

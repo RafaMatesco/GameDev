@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(GrimorHeist LANGUAGES C CXX)
+project(RobRun LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -15,15 +15,21 @@ set(ARCANE_BUILD_CLI OFF CACHE BOOL "" FORCE)
 add_subdirectory("${ARCANE_ENGINE_DIR}" "${CMAKE_BINARY_DIR}/arcane_engine_build")
 
 add_library(grimor_heist_core STATIC
-    src/audio/game_audio.cpp
+    src/audio/audio_manager.cpp
     src/data/game_database.cpp
-    src/magic/magic_system.cpp
+    src/gameplay/desert_macro_sim.cpp
+    src/gameplay/role_system.cpp
+    src/gameplay/looty_bay_sim.cpp
+    src/gameplay/support_nodes_sim.cpp
     src/inventory/inventory_system.cpp
     src/progression/save_system.cpp
-    src/net/game_session_net.cpp
-    src/world/character_rig_manager.cpp
-    src/world/vespera_world.cpp
-    src/world/world_assets_manager.cpp
+    src/world/overworld_grid.cpp
+    src/world/rob_run_assets.cpp
+    src/world/zone_manager.cpp
+    src/ui/ui_font.cpp
+    src/ui/overworld_ui.cpp
+    src/ui/tactical_map_ui.cpp
+    src/ui/product_menus_ui.cpp
     src/ui/game_hud.cpp
     src/app/grimor_heist_app.cpp
 )

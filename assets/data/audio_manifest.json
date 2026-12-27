@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "buses": {
+    "master": 0.85,
+    "music": 0.60,
+    "sfx": 0.85,
+    "ui": 0.75,
+    "ambience": 0.65
+  },
+  "slots": {
+    "music_menu": { "bus": "music", "loop": true, "path": "assets/audio/music/menu_theme.ogg" },
+    "music_overworld": { "bus": "music", "loop": true, "path": "assets/audio/music/overworld_desert.ogg" },
+    "music_looty_bay": { "bus": "music", "loop": true, "path": "assets/audio/music/looty_bay_city.ogg" },
+    "music_heist_alert": { "bus": "music", "loop": true, "path": "assets/audio/music/heist_chase.ogg" },
+    "music_hub_motel": { "bus": "music", "loop": true, "path": "assets/audio/music/lennys_motel.ogg" },
+    "amb_city_coast": { "bus": "ambience", "loop": true, "path": "assets/audio/ambience/city_coast.ogg" },
+    "amb_desert_wind": { "bus": "ambience", "loop": true, "path": "assets/audio/ambience/desert_wind.ogg" },
+    "amb_prison_hall": { "bus": "ambience", "loop": true, "path": "assets/audio/ambience/prison_hall.ogg" },
+    "sfx_mask_equip": { "bus": "sfx", "loop": false, "path": "assets/audio/sfx/mask_equip.wav" },
+    "sfx_gun_pistol": { "bus": "sfx", "loop": false, "path": "assets/audio/sfx/gun_pistol.wav" },
+    "sfx_gun_smg": { "bus": "sfx", "loop": false, "path": "assets/audio/sfx/gun_smg.wav" },
+    "sfx_gun_rifle": { "bus": "sfx", "loop": false, "path": "assets/audio/sfx/gun_rifle.wav" },
+    "sfx_lockpick_tick": { "bus": "sfx", "loop": false, "path": "assets/audio/sfx/lockpick_tick.wav" },
+    "sfx_jammer_active": { "bus": "sfx", "loop": true, "path": "assets/audio/sfx/jammer_hum.ogg" },
+    "sfx_alarm_grand_hotel": { "bus": "sfx", "loop": true, "path": "assets/audio/sfx/alarm_grand_hotel.ogg" },
+    "sfx_alarm_bank": { "bus": "sfx", "loop": true, "path": "assets/audio/sfx/alarm_bank.ogg" },
+    "sfx_police_siren": { "bus": "sfx", "loop": true, "path": "assets/audio/sfx/police_siren.ogg" },
+    "sfx_fence_cash_drop": { "bus": "sfx", "loop": false, "path": "assets/audio/sfx/cash_drop.wav" },
+    "sfx_extraction_clear": { "bus": "sfx", "loop": false, "path": "assets/audio/sfx/extraction_clear.wav" },
+    "sfx_laundering_tick": { "bus": "sfx", "loop": false, "path": "assets/audio/sfx/laundering_count.wav" },
+    "sfx_breach_decoder": { "bus": "sfx", "loop": false, "path": "assets/audio/sfx/breach_decoder.wav" },
+    "sfx_tax_van_alert": { "bus": "sfx", "loop": false, "path": "assets/audio/sfx/tax_van_global_alert.wav" },
+    "sfx_roulette_spin": { "bus": "sfx", "loop": false, "path": "assets/audio/sfx/roulette_spin.wav" },
+    "sfx_federal_raid_wipe": { "bus": "sfx", "loop": false, "path": "assets/audio/sfx/federal_raid_wipe.wav" },
+    "ui_click": { "bus": "ui", "loop": false, "path": "assets/audio/ui/click.wav" },
+    "ui_open": { "bus": "ui", "loop": false, "path": "assets/audio/ui/panel_open.wav" },
+    "ui_close": { "bus": "ui", "loop": false, "path": "assets/audio/ui/panel_close.wav" },
+    "ui_error": { "bus": "ui", "loop": false, "path": "assets/audio/ui/error.wav" },
+    "ui_purchase": { "bus": "ui", "loop": false, "path": "assets/audio/ui/purchase.wav" }
+  }
+}

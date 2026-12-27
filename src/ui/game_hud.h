@@ -1,13 +1,12 @@
 #pragma once
 
 #include "../data/game_database.h"
+#include "../gameplay/looty_bay_sim.h"
 #include "../inventory/inventory_system.h"
-#include "../magic/magic_system.h"
-#include "../net/game_session_net.h"
-#include "../world/vespera_world.h"
+#include "../progression/save_system.h"
+#include "../world/zone_manager.h"
 
-#include "engine/ui/hud_renderer.h"
-
+#include <cstdint>
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -20,52 +19,35 @@ struct HudContext {
   int fps = 60;
   Camera3D camera{};
   Vector3 playerPos{};
-  float cameraYawDeg = 0.0f;
   float playerHp = 100.0f;
   float playerMaxHp = 100.0f;
   bool inVehicle = false;
   float vehicleSpeedKmh = 0.0f;
   bool firstPerson = false;
   bool rightShoulder = true;
-  PlayerRole role = PlayerRole::Citizen;
-  bool surrendered = false;
-  int saturationLevel = 0;
-  int bountyCount = 0;
+  PlayerRole role = PlayerRole::Civilian;
+  bool maskVisible = false;
+  int64_t bounty = 0;
+  bool revealedOnMap = false;
+  bool globalAlarmActive = false;
   int activeHotbarSlot = 0;
+  float channelProgress = 0.0f;
   bool inventoryOpen = false;
-  bool grimoireScreenOpen = false;
-  bool runographerOpen = false;
   bool bankOpen = false;
-  bool netMenuOpen = false;
-  bool helpOpen = false;
+  bool atmOnlyMode = false;
   bool vehicleTabCargo = false;
-  bool netConnected = false;
-  bool netIsHost = false;
-  uint16_t netPort = 7777;
-  std::string inquisitorRankName;
-  std::vector<SquadMemberInfo> squad;
-  int bankEther = 0;
-  int essenceXp = 0;
-  int nextStageEssence = 350;
-  int cloakStyleIdx = 0;
   std::string contextTitle;
   std::string contextAction;
-  bool showSurrenderPrompt = false;
-  float timeSec = 0.0f;
 };
 
 struct HudActions {
   bool closeInventory = false;
+  bool closeBank = false;
   bool takeAllFromVehicle = false;
-  int selectGrimoireIdx = -1;
-  int assignRuneSlot = -1;
-  std::string assignRuneId;
-  bool payCloisterBail = false;
-  int setCloakStyleIdx = -1;
-  int bankDelta = 0; // >0 = depositar, <0 = sacar
-  bool startHost = false;
-  bool joinLocalhost = false;
-  bool disconnectNet = false;
+  bool openOverworld = false;
+  bool openBankAccount = false;
+  int64_t bankDepositAmount = 0;
+  int64_t bankWithdrawAmount = 0;
 };
 
 class GameHud {
@@ -74,52 +56,35 @@ public:
   void Shutdown();
 
   HudActions Render(const HudContext &hctx, const GameDatabase &db,
-                    const PlayerMagicState &magic,
-                    PlayerInventoryState &inv, const VesperaWorld &world,
+                    const SaveProfileV3 &profile, PlayerInventoryState &inv,
+                    const ZoneManager &zones, const LootyBaySim *lootySim,
                     const std::vector<FloatingRewardPopup> &popups,
-                    const std::vector<ChatMessage> &chat,
-                    Vector3 vehiclePos) const;
+                    const std::vector<ChatMessage> &chat) const;
 
 private:
-  struct IconBank {
-    Texture2D gem{};
-    Texture2D gold{};
-    Texture2D grimoire{};
-    Texture2D potion{};
-    Texture2D relic{};
-    Texture2D rune{};
-    Texture2D canister{};
-    Texture2D antimagic{};
-    Texture2D fire{};
-    Texture2D gravity{};
-  };
-
-  const Texture2D *ResolveItemIcon(const std::string &itemId) const;
-  const Texture2D *ResolveAttributeIcon(MagicAttribute attr) const;
-
-  void DrawMinimap(const HudContext &hctx, const VesperaWorld &world,
-                   Vector3 vehiclePos) const;
-  void DrawCompass(const HudContext &hctx, Vector3 objectivePos) const;
-  void DrawBottomLeftStatus(const HudContext &hctx,
-                            const PlayerMagicState &magic,
-                            const std::vector<ChatMessage> &chat) const;
-  void DrawBottomRightHotbar(const HudContext &hctx, const GameDatabase &db,
-                             const PlayerMagicState &magic,
-                             const std::vector<FloatingRewardPopup> &popups) const;
-  void DrawWorldMarkers(const HudContext &hctx, const VesperaWorld &world) const;
+  void DrawTopBars(const HudContext &hctx, const SaveProfileV3 &profile,
+                   const ZoneManager &zones) const;
+  void DrawLootyBayMinimap(const HudContext &hctx,
+                           const LootyBaySim &sim) const;
+  void DrawBottomStatus(const HudContext &hctx,
+                        const std::vector<ChatMessage> &chat,
+                        const std::vector<FloatingRewardPopup> &popups) const;
+  void DrawHotbar(const HudContext &hctx, const PlayerInventoryState &inv) const;
+  void DrawLandmarkLabels(const HudContext &hctx,
+                          const ZoneManager &zones) const;
   void DrawInventory3Col(const HudContext &hctx, const GameDatabase &db,
                          PlayerInventoryState &inv, HudActions &out) const;
-  void DrawGrimoireOverlay(const HudContext &hctx, const GameDatabase &db,
-                           const PlayerMagicState &magic,
-                           HudActions &out) const;
-  void DrawRunographerOverlay(const HudContext &hctx, const GameDatabase &db,
-                              const PlayerMagicState &magic,
-                              const VesperaWorld &world,
-                              HudActions &out) const;
-  void DrawBankOverlay(const HudContext &hctx, const PlayerInventoryState &inv,
+  void DrawBankOverlay(const HudContext &hctx, const SaveProfileV3 &profile,
                        HudActions &out) const;
 
-  IconBank icons_{};
+  Texture2D icoRoleCiv_{};
+  Texture2D icoRoleCrim_{};
+  Texture2D icoRoleCop_{};
+  Texture2D icoPistol_{};
+  Texture2D icoLockpick_{};
+  Texture2D icoJammer_{};
+  Texture2D icoMedkit_{};
+  Texture2D texLootyMap_{};
 };
 
 } // namespace grimor

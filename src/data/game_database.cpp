@@ -56,20 +56,27 @@ void GameDatabase::PopulateBuiltinItems() {
     items_.push_back(std::move(def));
   };
 
-  add({"mana_canister", "Cilindro de Mana Bruta", ItemRarity::Epic, 2, 2, 1800,
-       true, false, {120, 220, 255, 255}});
-  add({"forbidden_page", "Página Proibida", ItemRarity::Abyssal, 2, 2, 3200,
-       false, false, {235, 50, 75, 255}});
-  add({"runic_ring", "Anel Rúnico do Selo", ItemRarity::Rare, 1, 1, 650, false,
-       false, {75, 165, 255, 255}});
-  add({"ether_vial", "Frasco de Éter Puro", ItemRarity::Uncommon, 1, 1, 320,
-       false, true, {80, 230, 150, 255}});
-  add({"relic_chalice", "Cálice de Vespera", ItemRarity::Epic, 1, 2, 1450, false,
-       false, {190, 95, 255, 255}});
-  add({"mana_potion", "Poção de Mana", ItemRarity::Uncommon, 1, 1, 150, false,
-       true, {70, 185, 255, 255}});
-  add({"seal_catalyst", "Catalisador de Ruptura", ItemRarity::Rare, 1, 2, 900,
-       false, true, {255, 195, 70, 255}});
+  // Itens oficiais ROB RUN (Crime/Heist Moderno)
+  add({"pistol_9mm", "Pistola 9mm Tatica", ItemRarity::Uncommon, 2, 1, 2500,
+       false, false, {145, 160, 185, 255}});
+  add({"smg_compact", "Submetralhadora Compacta", ItemRarity::Rare, 3, 2, 8500,
+       false, false, {75, 165, 245, 255}});
+  add({"lockpick_set", "Kit Lockpick", ItemRarity::Common, 1, 1, 600,
+       false, true, {210, 185, 110, 255}});
+  add({"signal_jammer", "Signal Jammer", ItemRarity::Epic, 2, 2, 25000,
+       false, true, {190, 95, 255, 255}});
+  add({"breach_decoder", "Breach Decoder", ItemRarity::Abyssal, 2, 2, 200000,
+       false, true, {235, 65, 85, 255}});
+  add({"cargo_crate", "Caixa de Contrabando", ItemRarity::Epic, 2, 2, 18000,
+       true, false, {245, 165, 65, 255}});
+  add({"gold_bar", "Barra de Ouro", ItemRarity::Rare, 2, 1, 12000,
+       false, false, {250, 210, 75, 255}});
+  add({"stolen_watch", "Relogio de Luxo", ItemRarity::Uncommon, 1, 1, 3500,
+       false, false, {80, 225, 165, 255}});
+  add({"medkit_tactical", "Kit Medico Tatico", ItemRarity::Common, 1, 1, 800,
+       false, true, {235, 95, 105, 255}});
+  add({"ski_mask", "Mascara Tatica", ItemRarity::Common, 1, 1, 500,
+       false, false, {120, 130, 150, 255}});
 }
 
 bool GameDatabase::LoadFromDirectory(const fs::path &dataRoot) {
@@ -188,7 +195,7 @@ bool GameDatabase::LoadFromDirectory(const fs::path &dataRoot) {
     }
   }
 
-  return !grimoires_.empty() && !spells_.empty();
+  return !items_.empty();
 }
 
 const ManaMethodRuneDef *GameDatabase::FindRune(const std::string &id) const {

@@ -1,0 +1,59 @@
+{
+  "activeHexId": -1,
+  "activeZone": 0,
+  "bankBalance": 0,
+  "baseModules": [],
+  "cleanCash": 15000,
+  "dirtyCash": 0,
+  "hasBankAccount": false,
+  "hubCashSafe": 0,
+  "inventory": {
+    "bag": [],
+    "equipment": {
+      "armorVest": "Colete Leve",
+      "backpack": "Mochila Tatica",
+      "maskId": "ski_mask",
+      "primaryWeapon": "pistol_9mm"
+    },
+    "nightstandSafe": [
+      {
+        "count": 1,
+        "h": 1,
+        "id": "stolen_watch",
+        "w": 1,
+        "x": 0,
+        "y": 0
+      }
+    ],
+    "vehicleCargo": [
+      {
+        "count": 1,
+        "h": 2,
+        "id": "cargo_crate",
+        "w": 2,
+        "x": 0,
+        "y": 0
+      }
+    ],
+    "vehicleTrunk": [
+      {
+        "count": 1,
+        "h": 1,
+        "id": "gold_bar",
+        "w": 2,
+        "x": 0,
+        "y": 0
+      }
+    ]
+  },
+  "jailYears": 0,
+  "ownedSettlements": [],
+  "rentedPlot": {
+    "hexId": -1,
+    "plotIndex": -1
+  },
+  "tutorialCompleted": false,
+  "unlockedTattoos": [],
+  "version": 3,
+  "wipeDeadline": 1798929400
+}

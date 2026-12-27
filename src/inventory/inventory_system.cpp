@@ -18,6 +18,16 @@ bool GridInventory::CanPlaceAt(int x, int y, int w, int h,
   return true;
 }
 
+bool GridInventory::TryPlaceExact(int x, int y, const ItemDef &def, int count) {
+  if (count <= 0)
+    return false;
+  if (!CanPlaceAt(x, y, def.gridW, def.gridH))
+    return false;
+  items_.push_back(
+      GridItemInstance{def.id, x, y, def.gridW, def.gridH, count});
+  return true;
+}
+
 bool GridInventory::TryAddItem(const ItemDef &def, int count) {
   if (count <= 0)
     return false;
@@ -94,15 +104,11 @@ int PlayerInventoryState::TakeAll(GridInventory &src, GridInventory &dst,
 int PlayerInventoryState::LoseBagLootOnSurrender(const GameDatabase &db) {
   const int lostValue = bag.TotalValue(db);
   bag.Clear();
-  markedEther = 0;
   return lostValue;
 }
 
 void PlayerInventoryState::OnDeathClearVulnerable() {
   bag.Clear();
-  markedEther = 0;
-  // Grimório vinculado (equipment.boundGrimoireId) e sealedPouch permanecem
-  // 100% intactos!
 }
 
 } // namespace grimor

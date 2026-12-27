@@ -9,7 +9,7 @@ namespace fs = std::filesystem;
 int main() {
   fs::path root = fs::current_path();
   for (int up = 0; up < 4; ++up) {
-    if (fs::exists(root / "assets" / "data" / "grimoires"))
+    if (fs::exists(root / "assets"))
       break;
     if (!root.has_parent_path())
       break;
@@ -19,7 +19,7 @@ int main() {
   engine::LoopConfig cfg;
   cfg.window.width = 1280;
   cfg.window.height = 720;
-  cfg.window.title = "Grimor Heist — Vespera (Marco 1)";
+  cfg.window.title = "ROB RUN";
   cfg.window.resizable = true;
 
   grimor::GrimorHeistApp app(root);

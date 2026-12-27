@@ -5,129 +5,218 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <ctime>
 
 namespace grimor {
 
-int PersistentProfile::AddEssence(int amount) {
-  if (amount <= 0)
-    return 0;
-  essenceXp += amount;
-  int levels = 0;
-  while (magicStage > 0 && essenceXp >= EssenceForNextStage()) {
-    essenceXp -= EssenceForNextStage();
-    --magicStage;
-    ++levels;
+namespace {
+
+nlohmann::json SerializeGrid(const GridInventory &grid) {
+  nlohmann::json arr = nlohmann::json::array();
+  for (const auto &it : grid.Items()) {
+    arr.push_back({
+        {"id", it.itemId},
+        {"x", it.x},
+        {"y", it.y},
+        {"w", it.w},
+        {"h", it.h},
+        {"count", it.count},
+    });
   }
-  return levels;
+  return arr;
 }
 
-int PersistentProfile::AddInquisitorXp(int amount) {
-  if (amount <= 0)
-    return 0;
-  inquisitorXp += amount;
-  int promos = 0;
-  while (inquisitorRank < 3 && inquisitorXp >= 300 * (inquisitorRank + 1)) {
-    inquisitorXp -= 300 * (inquisitorRank + 1);
-    ++inquisitorRank;
-    ++promos;
+void DeserializeGrid(const nlohmann::json &j, const char *key,
+                     GridInventory &grid, const GameDatabase &db) {
+  grid.Clear();
+  if (!j.contains(key) || !j[key].is_array())
+    return;
+  for (const auto &itemJ : j[key]) {
+    if (!itemJ.is_object())
+      continue;
+    const std::string id = itemJ.value("id", "");
+    const int x = itemJ.value("x", -1);
+    const int y = itemJ.value("y", -1);
+    const int count = std::max(1, itemJ.value("count", 1));
+    const ItemDef *def = db.FindItem(id);
+    if (!def)
+      continue;
+    if (x >= 0 && y >= 0) {
+      if (!grid.TryPlaceExact(x, y, *def, count)) {
+        grid.TryAddItem(*def, count);
+      }
+    } else {
+      grid.TryAddItem(*def, count);
+    }
   }
-  return promos;
 }
 
-int PersistentProfile::TriggerCouncilEclipse(PlayerInventoryState &inv,
-                                             const GameDatabase &db) {
-  const int physicalValue = inv.bag.TotalValue(db) +
-                            inv.vehicleTrunk.TotalValue(db) +
-                            inv.vehicleCargo.TotalValue(db) + inv.markedEther +
-                            hideoutTrapsPlaced * 250;
-  const int bonusEssence = std::max(150, physicalValue / 5);
-  inv.bag.Clear();
-  inv.vehicleTrunk.Clear();
-  inv.vehicleCargo.Clear();
-  inv.markedEther = 0;
-  hideoutTrapsPlaced = 0;
-  ++eclipseCount;
-  AddEssence(bonusEssence);
-  inv.magicStage = magicStage;
-  inv.essenceXp = essenceXp;
-  return bonusEssence;
-}
+} // namespace
 
-bool PersistentProfile::Save(const std::filesystem::path &path,
-                             const PlayerInventoryState &inv) const {
+bool SaveProfileV3::Save(const std::filesystem::path &path,
+                         const PlayerInventoryState &inv) const {
   nlohmann::json j;
-  j["version"] = 2;
-  j["magicStage"] = magicStage;
-  j["essenceXp"] = essenceXp;
-  j["purifiedEther"] = inv.purifiedEther;
-  j["bankEther"] = bankEther;
-  j["boundGrimoireId"] = boundGrimoireId;
-  j["cloakStyleIdx"] = cloakStyleIdx;
-  j["auraStyleIdx"] = auraStyleIdx;
-  j["sealedBreaksCompleted"] = sealedBreaksCompleted;
-  j["inquisitorRank"] = inquisitorRank;
-  j["inquisitorXp"] = inquisitorXp;
-  j["hideoutTrapsPlaced"] = hideoutTrapsPlaced;
-  j["eclipseCount"] = eclipseCount;
-  j["slotRunes"] = nlohmann::json::array(
-      {slotRunes[0], slotRunes[1], slotRunes[2], slotRunes[3]});
+  j["version"] = kSchemaVersion;
+  j["dirtyCash"] = std::max<int64_t>(0, dirtyCash);
+  j["cleanCash"] = std::max<int64_t>(0, cleanCash);
+  j["bankBalance"] = std::max<int64_t>(0, bankBalance);
+  j["hubCashSafe"] = std::max<int64_t>(0, hubCashSafe);
+  j["hasBankAccount"] = hasBankAccount;
+  j["jailYears"] = std::max(0, jailYears);
+  j["unlockedTattoos"] = unlockedTattoos;
 
-  nlohmann::json pouch = nlohmann::json::array();
-  for (const auto &it : inv.sealedPouch.Items()) {
-    pouch.push_back({{"id", it.itemId}, {"count", it.count}});
+  nlohmann::json ownedArr = nlohmann::json::array();
+  for (size_t i = 0; i < ownedSettlements.size() &&
+                     static_cast<int>(i) < kMaxOwnedSettlements;
+       ++i) {
+    const int h = ownedSettlements[i];
+    if (h >= 0 && h < 70)
+      ownedArr.push_back(h);
   }
-  j["sealedPouch"] = std::move(pouch);
+  j["ownedSettlements"] = std::move(ownedArr);
+
+  j["rentedPlot"] = {
+      {"hexId", rentedPlot.hexId},
+      {"plotIndex", rentedPlot.plotIndex},
+  };
+
+  nlohmann::json modArr = nlohmann::json::array();
+  for (const auto &m : baseModules) {
+    modArr.push_back({
+        {"hexId", m.hexId},
+        {"moduleType", m.moduleType},
+        {"level", m.level},
+        {"posX", m.posX},
+        {"posZ", m.posZ},
+    });
+  }
+  j["baseModules"] = std::move(modArr);
+
+  const int64_t deadline =
+      (wipeDeadline > 0) ? wipeDeadline
+                         : (static_cast<int64_t>(std::time(nullptr)) +
+                            kDefaultWipeDurationSec);
+  j["wipeDeadline"] = deadline;
+  j["activeZone"] = static_cast<int>(activeZone);
+  j["activeHexId"] = activeHexId;
+  j["tutorialCompleted"] = tutorialCompleted;
+
+  j["inventory"] = {
+      {"bag", SerializeGrid(inv.bag)},
+      {"vehicleTrunk", SerializeGrid(inv.vehicleTrunk)},
+      {"vehicleCargo", SerializeGrid(inv.vehicleCargo)},
+      {"nightstandSafe", SerializeGrid(inv.nightstandSafe)},
+      {"equipment",
+       {
+           {"maskId", inv.equipment.maskId},
+           {"primaryWeapon", inv.equipment.primaryWeapon},
+           {"armorVest", inv.equipment.armorVest},
+           {"backpack", inv.equipment.backpack},
+       }},
+  };
 
   return engine::WriteFileAtomic(path, j.dump(2));
 }
 
-bool PersistentProfile::Load(const std::filesystem::path &path,
-                             PlayerInventoryState &inv,
-                             const GameDatabase &db) {
+bool SaveProfileV3::Load(const std::filesystem::path &path,
+                         PlayerInventoryState &inv, const GameDatabase &db) {
   std::string text;
   if (!engine::ReadFileToString(path, text))
     return false;
   nlohmann::json j = nlohmann::json::parse(text, nullptr, false);
   if (j.is_discarded() || !j.is_object())
     return false;
+  if (j.value("version", 0) != kSchemaVersion)
+    return false;
 
-  magicStage = std::clamp(j.value("magicStage", 9), 0, 9);
-  essenceXp = std::max(0, j.value("essenceXp", 0));
-  purifiedEther = std::max(0, j.value("purifiedEther", 12500));
-  bankEther = std::max(0, j.value("bankEther", 0));
-  boundGrimoireId = j.value("boundGrimoireId", std::string("grimoire_fire"));
-  cloakStyleIdx = std::clamp(j.value("cloakStyleIdx", 0), 0, 4);
-  auraStyleIdx = std::clamp(j.value("auraStyleIdx", 0), 0, 4);
-  sealedBreaksCompleted = std::max(0, j.value("sealedBreaksCompleted", 0));
-  inquisitorRank = std::clamp(j.value("inquisitorRank", 0), 0, 3);
-  inquisitorXp = std::max(0, j.value("inquisitorXp", 0));
-  hideoutTrapsPlaced = std::max(0, j.value("hideoutTrapsPlaced", 0));
-  eclipseCount = std::max(0, j.value("eclipseCount", 0));
-
-  inv.purifiedEther = purifiedEther;
-  inv.magicStage = magicStage;
-  inv.essenceXp = essenceXp;
-  inv.equipment.boundGrimoireId = boundGrimoireId;
-
-  if (j.contains("slotRunes") && j["slotRunes"].is_array()) {
-    for (size_t i = 0; i < std::min<size_t>(4, j["slotRunes"].size()); ++i) {
-      if (j["slotRunes"][i].is_string())
-        slotRunes[i] = j["slotRunes"][i].get<std::string>();
+  dirtyCash = std::max<int64_t>(0, j.value("dirtyCash", int64_t{0}));
+  cleanCash = std::max<int64_t>(0, j.value("cleanCash", int64_t{15000}));
+  bankBalance = std::max<int64_t>(0, j.value("bankBalance", int64_t{0}));
+  hubCashSafe = std::max<int64_t>(0, j.value("hubCashSafe", int64_t{0}));
+  hasBankAccount = j.value("hasBankAccount", false);
+  jailYears = std::max(0, j.value("jailYears", 0));
+  unlockedTattoos.clear();
+  if (j.contains("unlockedTattoos") && j["unlockedTattoos"].is_array()) {
+    for (const auto &tv : j["unlockedTattoos"]) {
+      if (tv.is_string())
+        unlockedTattoos.push_back(tv.get<std::string>());
     }
   }
 
-  if (j.contains("sealedPouch") && j["sealedPouch"].is_array()) {
-    inv.sealedPouch.Clear();
-    for (const auto &pj : j["sealedPouch"]) {
-      if (!pj.is_object())
+  ownedSettlements.clear();
+  if (j.contains("ownedSettlements") && j["ownedSettlements"].is_array()) {
+    for (const auto &v : j["ownedSettlements"]) {
+      if (!v.is_number_integer())
         continue;
-      const std::string id = pj.value("id", "");
-      const int cnt = pj.value("count", 1);
-      if (const ItemDef *def = db.FindItem(id)) {
-        inv.sealedPouch.TryAddItem(*def, cnt);
+      const int h = v.get<int>();
+      if (h >= 0 && h < 70 &&
+          std::find(ownedSettlements.begin(), ownedSettlements.end(), h) ==
+              ownedSettlements.end() &&
+          static_cast<int>(ownedSettlements.size()) < kMaxOwnedSettlements) {
+        ownedSettlements.push_back(h);
       }
     }
   }
+
+  rentedPlot = RentedPlotRef{};
+  if (j.contains("rentedPlot") && j["rentedPlot"].is_object()) {
+    const int hx = j["rentedPlot"].value("hexId", -1);
+    const int pi = j["rentedPlot"].value("plotIndex", -1);
+    if (hx >= 0 && hx < 70 && pi >= 0 && pi < 4) {
+      rentedPlot.hexId = hx;
+      rentedPlot.plotIndex = pi;
+    }
+  }
+
+  baseModules.clear();
+  if (j.contains("baseModules") && j["baseModules"].is_array()) {
+    for (const auto &mj : j["baseModules"]) {
+      if (!mj.is_object())
+        continue;
+      BaseModuleRecord rec;
+      rec.hexId = mj.value("hexId", -1);
+      rec.moduleType = mj.value("moduleType", "");
+      rec.level = std::max(1, mj.value("level", 1));
+      rec.posX = mj.value("posX", 0.0f);
+      rec.posZ = mj.value("posZ", 0.0f);
+      if (rec.hexId >= 0 && rec.hexId < 70 && !rec.moduleType.empty()) {
+        baseModules.push_back(std::move(rec));
+      }
+    }
+  }
+
+  wipeDeadline = j.value("wipeDeadline", int64_t{0});
+  if (wipeDeadline <= 0) {
+    wipeDeadline =
+        static_cast<int64_t>(std::time(nullptr)) + kDefaultWipeDurationSec;
+  }
+
+  const int zRaw = j.value("activeZone", 0);
+  if (zRaw >= 0 && zRaw <= static_cast<int>(ZoneId::SalesCenter)) {
+    activeZone = static_cast<ZoneId>(zRaw);
+  } else {
+    activeZone = ZoneId::Overworld;
+  }
+  activeHexId = j.value("activeHexId", -1);
+  tutorialCompleted = j.value("tutorialCompleted", false);
+
+  if (j.contains("inventory") && j["inventory"].is_object()) {
+    const auto &invJ = j["inventory"];
+    DeserializeGrid(invJ, "bag", inv.bag, db);
+    DeserializeGrid(invJ, "vehicleTrunk", inv.vehicleTrunk, db);
+    DeserializeGrid(invJ, "vehicleCargo", inv.vehicleCargo, db);
+    DeserializeGrid(invJ, "nightstandSafe", inv.nightstandSafe, db);
+    if (invJ.contains("equipment") && invJ["equipment"].is_object()) {
+      const auto &eq = invJ["equipment"];
+      inv.equipment.maskId = eq.value("maskId", std::string("ski_mask"));
+      inv.equipment.primaryWeapon =
+          eq.value("primaryWeapon", std::string("pistol_9mm"));
+      inv.equipment.armorVest = eq.value("armorVest", std::string("Colete Leve"));
+      inv.equipment.backpack =
+          eq.value("backpack", std::string("Mochila Tatica"));
+    }
+  }
+
   return true;
 }
 
